@@ -941,7 +941,38 @@ type ModalName =
   | "writeAccessDenied"
   | "shortcuts"
   | "deviceSettings"
+  | "extensions"
+  | "productQuestion"
   | "";
+
+type BrowserExtensionCatalogItem = {
+  id: string;
+  name: string;
+  description: string;
+  platform: string;
+  downloadUrl: string;
+  fileName: string;
+};
+
+const BROWSER_EXTENSION_CATALOG: readonly BrowserExtensionCatalogItem[] = [
+  {
+    id: "local-posting",
+    name: "Local Posting Queue",
+    description: "Quản lý hàng đợi đăng bài trong Chrome Side Panel.",
+    platform: "Chrome Extension",
+    downloadUrl: "/api/extension/local-posting",
+    fileName: "local-posting-extension.zip",
+  },
+  {
+    id: "product-gallery",
+    name: "Local Product Gallery",
+    description:
+      "Duyệt ảnh Technology theo danh mục, xem Cmt đầy đủ và copy ảnh đại diện hoặc Cmt.",
+    platform: "Chrome Extension",
+    downloadUrl: "/api/extension/product-gallery",
+    fileName: "product-gallery-extension.zip",
+  },
+];
 
 type CategoryTab = "all" | string;
 
@@ -1895,17 +1926,17 @@ type ProductSearchSuggestion = {
 
 type ProductListVirtualRow =
   | {
-      type: "category";
-      category: string;
-      productCount: number;
-      soldCount: number;
-      activeCount: number;
-    }
+    type: "category";
+    category: string;
+    productCount: number;
+    soldCount: number;
+    activeCount: number;
+  }
   | {
-      type: "product";
-      category: string;
-      product: LocalProduct;
-    };
+    type: "product";
+    category: string;
+    product: LocalProduct;
+  };
 
 const normalizeSearchText = (value: string): string => {
   return value
@@ -2478,8 +2509,8 @@ const normalizeBootstrapCacheRecord = (
     syncVersion: needsMongoIdentitySync
       ? 0
       : typeof record.syncVersion === "number" &&
-          Number.isSafeInteger(record.syncVersion) &&
-          record.syncVersion >= 0
+        Number.isSafeInteger(record.syncVersion) &&
+        record.syncVersion >= 0
         ? record.syncVersion
         : 0,
     needsMongoIdentitySync,
@@ -3195,11 +3226,11 @@ const replaceAllProductsInDb = async (
   const legacyIdMap =
     rawLegacyIdMap && typeof rawLegacyIdMap === "object"
       ? Object.fromEntries(
-          Object.entries(rawLegacyIdMap).filter(
-            ([legacyId, mongoId]) =>
-              legacyId && isMongoObjectIdString(mongoId),
-          ),
-        ) as Record<string, string>
+        Object.entries(rawLegacyIdMap).filter(
+          ([legacyId, mongoId]) =>
+            legacyId && isMongoObjectIdString(mongoId),
+        ),
+      ) as Record<string, string>
       : {};
 
   return { products: savedProducts, legacyIdMap };
@@ -7020,6 +7051,11 @@ export default function LocalPage({
     useState<boolean>(false);
   const localImageArchiveLockRef = useRef<boolean>(false);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [questionProduct, setQuestionProduct] =
+    useState<LocalProduct | null>(null);
+  const [questionInput, setQuestionInput] = useState<string>("");
+  const [isQuestionInputFocused, setIsQuestionInputFocused] =
+    useState<boolean>(false);
   const [scheduleQuery, setScheduleQuery] = useState<string>("");
   const [expandedProductIds, setExpandedProductIds] = useState<Set<string>>(
     () => new Set<string>(),
@@ -11105,6 +11141,22 @@ export default function LocalPage({
     });
   };
 
+  const openProductQuestion = (product: LocalProduct): void => {
+    setQuestionProduct(product);
+    setQuestionInput("");
+    setIsQuestionInputFocused(false);
+    openModal("productQuestion");
+  };
+
+  const getProductQuestionSearchQuery = (): string => {
+    const productName = questionProduct
+      ? normalizeCopiedText(questionProduct.name).trim()
+      : "";
+    const question = questionInput.trim();
+
+    return [productName, question].filter(Boolean).join(" ");
+  };
+
   const syncPendingImageUploadCount = (): void => {
     setPendingImageUploadCount(pendingImageUploadsRef.current.size);
   };
@@ -11645,6 +11697,12 @@ export default function LocalPage({
         setLocalImageView("active");
       }
 
+      if (closingModal === "productQuestion") {
+        setQuestionProduct(null);
+        setQuestionInput("");
+        setIsQuestionInputFocused(false);
+      }
+
       if (closingModal === "contact") {
         resetContactEditor();
       }
@@ -11689,6 +11747,8 @@ export default function LocalPage({
     setLocalOverlayTemplates([]);
     setImageDownloadCategory("all");
     setLocalImageView("active");
+    setQuestionProduct(null);
+    setQuestionInput("");
     setPendingConfirm(null);
     setPendingBackup(null);
     setPendingDownload(null);
@@ -17179,7 +17239,7 @@ export default function LocalPage({
         id={IMPORT_BACKUP_INPUT_ID}
         type="file"
         accept=".json,.json.gz,.gz,application/json,application/gzip,application/x-gzip"
-        className="sr-only"
+        className="hidden"
         onChange={(event) => {
           void handleImportJson(event);
         }}
@@ -19294,6 +19354,20 @@ export default function LocalPage({
               </button>
 
               <button
+                type="button"
+                data-luxury-accent="cyan"
+                title="Quản lý và tải Chrome Extensions"
+                aria-label="Mở thư viện Extensions"
+                aria-haspopup="dialog"
+                aria-pressed={activeModal === "extensions"}
+                className={`${headerActionButtonBaseClassName} ${activeModal === "extensions" ? headerActiveButtonClassName : headerNeutralButtonClassName}`}
+                onClick={() => openModal("extensions")}
+              >
+                <FiDownload aria-hidden="true" className={iconClassName} />
+                Extensions
+              </button>
+
+              <button
                 data-header-shortcut-action="posterGenerator"
                 data-header-shortcut-key={headerShortcuts["posterGenerator"] || ""}
                 aria-keyshortcuts={formatHeaderAriaShortcut(headerShortcuts["posterGenerator"])}
@@ -20193,509 +20267,524 @@ export default function LocalPage({
                     ref={gridRef}
                     className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 lg:[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]"
                   >
-                {renderSegments.map((segment) => (
-                  <Fragment key={`${segment.startIndex}-${segment.endIndex}`}>
-                    {segment.beforeSpacerHeight > 0 ? (
+                    {renderSegments.map((segment) => (
+                      <Fragment key={`${segment.startIndex}-${segment.endIndex}`}>
+                        {segment.beforeSpacerHeight > 0 ? (
+                          <div
+                            aria-hidden="true"
+                            className="col-span-full pointer-events-none"
+                            style={{
+                              gridColumn: "1 / -1",
+                              height: `${segment.beforeSpacerHeight}px`,
+                            }}
+                          />
+                        ) : null}
+                        {categoryProducts
+                          .slice(segment.startIndex, segment.endIndex)
+                          .map((product, segmentIndex) => {
+                            const index = segment.startIndex + segmentIndex;
+                            const descriptionPreview =
+                              product.description.trim() ||
+                              settings.commonDescription.trim();
+                            const active = selectedProductId === product._id;
+                            const expanded = expandedProductIds.has(product._id);
+                            const productDone = product.isDone;
+                            const pinText = product.pin.trim();
+                            const statusText = product.status.trim();
+                            const imagesDownloaded =
+                              downloadedProductIds.has(product._id);
+                            const pendingImageCount = [
+                              ...product.images,
+                              ...product.internalImages,
+                            ].filter((image) => !isUploadedProductImage(image)).length;
+
+                            return (
+                              <article
+                                key={`${activeCategoryTab}-${product._id}`}
+                                data-product-card="true"
+                                data-virtual-index={index}
+                                data-active={active}
+                                data-done={productDone}
+                                data-content-type={product.contentType}
+                                data-category-colored={
+                                  product.category ? "true" : undefined
+                                }
+                                style={{
+                                  ...createCategoryColorStyle(
+                                    product.category,
+                                    settings.categoryColors,
+                                  ),
+                                  animationDelay: `${Math.min(index * 34, 340)}ms`,
+                                  animation: wasRenderedBefore(index) ? "none" : undefined,
+                                  contentVisibility: "auto",
+                                  containIntrinsicSize: "520px",
+                                }}
+                                className={`luxury-product-card product-wave-card group min-w-0 overflow-hidden border transition duration-300 hover:-translate-y-1 ${productDone && !active ? "opacity-65" : ""
+                                  } ${active
+                                    ? "border-[#e8d9ae]/70 bg-[#15140f]"
+                                    : "border-[#d8c99f]/[0.15] bg-[#0b0e14]"
+                                  }`}
+                                onClickCapture={() => setSelectedProductId(product._id)}
+                              >
+                                <button
+                                  type="button"
+                                  data-image-surface="true"
+                                  className={`luxury-product-image relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden ${productDone
+                                    ? "after:absolute after:inset-0 after:bg-slate-950/30"
+                                    : ""
+                                    }`}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openImageAlbum({
+                                      productId: product._id,
+                                      title: product.name,
+                                      description: descriptionPreview,
+                                      priceText: product.priceText,
+                                      contentType: product.contentType,
+                                      realEstateComment: product.realEstateComment,
+                                      images: product.images,
+                                      internalImages: product.internalImages,
+                                    });
+                                  }}
+                                >
+                                  {product.images[0] ? (
+                                    <img
+                                      src={createCloudinaryThumbnailUrl(
+                                        product.images[0].dataUrl,
+                                        480,
+                                      )}
+                                      alt={product.name}
+                                      width={480}
+                                      height={480}
+                                      loading={index < 4 ? "eager" : "lazy"}
+                                      decoding="async"
+                                      fetchPriority={index < 4 ? "high" : "low"}
+                                      className={`h-full w-full object-contain transition glass duration-300 group-hover:scale-[1.02] ${productDone ? "blur-[2px] grayscale opacity-40" : ""
+                                        }`}
+                                    />
+                                  ) : (
+                                    <FiImage
+                                      aria-hidden="true"
+                                      className={`${iconClassName} text-slate-600`}
+                                    />
+                                  )}
+
+                                  <div className="absolute left-2 top-2 z-10 flex items-center gap-1 border border-[#d8c99f]/20 bg-black/70 px-2 py-0.5 text-[10px] font-black text-[#eadfbe] backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
+                                    <FiImage aria-hidden="true" className={iconClassName} />
+                                    {product.images.length}
+                                  </div>
+
+                                  {imagesDownloaded ? (
+                                    <span
+                                      title="Ảnh đã được đánh dấu tải về trong phiên này"
+                                      className="absolute left-2 top-9 z-10 border border-emerald-200/35 bg-emerald-300/15 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-emerald-100 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
+                                    >
+                                      Ảnh đã tải
+                                    </span>
+                                  ) : null}
+
+                                  {pendingImageCount > 0 ? (
+                                    <span
+                                      title={`${pendingImageCount} ảnh đang tải nền lên Cloudinary`}
+                                      className={`absolute left-2 ${imagesDownloaded ? "top-[50px]" : "top-9"} z-10 border border-cyan-200/35 bg-cyan-300/15 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-cyan-50 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]`}
+                                    >
+                                      Đang tải {pendingImageCount} ảnh
+                                    </span>
+                                  ) : null}
+
+                                  <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1">
+                                    {pinText ? (
+                                      <span
+                                        title={`Pin: ${pinText}`}
+                                        className="flex max-w-[120px] items-center gap-1 border border-emerald-200/25 bg-black/70 px-2 py-0.5 text-[10px] font-black text-emerald-100 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
+                                      >
+                                        <FiBattery
+                                          aria-hidden="true"
+                                          className={iconClassName}
+                                        />
+                                        <span className="truncate">{pinText}</span>
+                                      </span>
+                                    ) : null}
+
+                                    {statusText ? (
+                                      <span
+                                        title={`Trạng thái: ${statusText}`}
+                                        className="max-w-[120px] truncate border border-[#d8c99f]/25 bg-black/70 px-2 py-0.5 text-[9px] font-black text-[#eadfbe] backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
+                                      >
+                                        {statusText}
+                                      </span>
+                                    ) : null}
+
+                                    {productDone ? (
+                                      <span className="border border-white/35 bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-950 [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
+                                        DONE
+                                      </span>
+                                    ) : null}
+
+                                    {active ? (
+                                      <span className="border border-[#f1e5c2]/80 bg-[linear-gradient(135deg,#f2e8cd,#bda66d)] px-2 py-1 text-[10px] font-black text-[#17130a] [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
+                                        ACTIVE
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </button>
+
+                                <div className="flex min-w-0 flex-col gap-2 p-2">
+                                  <div className="">
+                                    {isPropertyContentType(product.contentType) || product.category ? (
+                                      <div className="mb-1 flex min-w-0 items-center gap-1.5">
+                                        {isPropertyContentType(product.contentType) ? (
+                                          <span className="shrink-0 border border-amber-300/40 bg-amber-300/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-amber-100">
+                                            {getContentTypeTag(product.contentType)}
+                                          </span>
+                                        ) : null}
+                                        {product.category ? (
+                                          <span className="category-color-label min-w-0 truncate border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-[0.12em]">
+                                            {product.category}
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    ) : null}
+
+                                    <button
+                                      type="button"
+                                      data-product-name="true"
+                                      className={`${fullCardItemNameClassName} !whitespace-normal !overflow-visible !flex-wrap text-left text-[12px] font-black leading-[18px] text-white transition hover:text-[#f1e5c2]`}
+                                      title={isWriteAccessUnlocked ? "Bấm để sửa sản phẩm" : "Bấm để xem thêm mô tả"}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+
+                                        if (isWriteAccessUnlocked) {
+                                          handleEdit(product);
+                                          return;
+                                        }
+
+                                        toggleExpandedProduct(product._id);
+                                      }}
+                                    >
+                                      {product.name}
+                                    </button>
+                                    <div className="mt-1 truncate text-xs font-black text-[#f1e5c2]">
+                                      {product.priceText || "Chưa có giá"}
+                                    </div>
+                                  </div>
+
+                                  {expanded ? (
+                                    <div
+                                      role="button"
+                                      tabIndex={0}
+                                      aria-expanded="true"
+                                      className="w-full min-w-0 cursor-pointer border border-[#d8c99f]/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.035),rgba(255,255,255,0.012))] p-2 transition hover:border-[#d8c99f]/30 hover:bg-[#d8c99f]/[0.045]"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+
+                                        const selection = getActiveInteractionWindow().getSelection();
+                                        if (selection && !selection.isCollapsed && selection.toString().trim()) {
+                                          return;
+                                        }
+
+                                        toggleExpandedProduct(product._id);
+                                      }}
+                                      onKeyDown={(event) => {
+                                        event.stopPropagation();
+
+                                        if (event.key === "Enter" || event.key === " ") {
+                                          event.preventDefault();
+                                          toggleExpandedProduct(product._id);
+                                        }
+                                      }}
+                                    >
+                                      <div className="w-full min-w-0 whitespace-pre-wrap text-[10px] leading-[16px] text-slate-300 [overflow-wrap:anywhere]">
+                                        {renderDescriptionText(
+                                          product._id,
+                                          descriptionPreview,
+                                          true,
+                                        )}
+                                      </div>
+                                      {selectedDescriptionCopy?.productId === product._id &&
+                                        selectedDescriptionCopy.text ? (
+                                        <button
+                                          type="button"
+                                          data-luxury-accent="emerald"
+                                          className="mt-2 inline-flex w-full items-center justify-center gap-1 border border-emerald-300/40 bg-emerald-300/[0.07] px-1.5 py-1 text-[9px] font-black text-emerald-100 transition hover:border-emerald-200/60 hover:bg-emerald-300/[0.12] active:opacity-80"
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            void handleCopySelectedDescription(product._id);
+                                          }}
+                                        >
+                                          {renderCopyIcon(`selected-description-${product._id}`)}
+                                          Copy phần đã chọn
+                                        </button>
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        className="mt-2 inline-flex w-full items-center justify-center border border-[#d8c99f]/20 bg-[#d8c99f]/[0.045] px-2 py-1.5 text-[10px] font-black text-slate-200 transition hover:border-[#d8c99f]/40 hover:bg-[#d8c99f]/[0.08] hover:text-[#f1e5c2]"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          toggleExpandedProduct(product._id);
+                                        }}
+                                      >
+                                        Thu gọn
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="flex min-h-9 w-full items-center justify-center border border-[#d8c99f]/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.035),rgba(255,255,255,0.012))] px-2 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-slate-300 transition hover:border-[#d8c99f]/30 hover:bg-[#d8c99f]/[0.045] hover:text-[#f1e5c2]"
+                                      title="Xem chi tiết mô tả"
+                                      aria-label="Xem chi tiết mô tả"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        toggleExpandedProduct(product._id);
+                                      }}
+                                    >
+                                      XEM CHI TIẾT
+                                    </button>
+                                  )}
+
+                                  <div className="grid  grid-cols-2 gap-1.5">
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="cyan"
+                                      data-product-action-shortcut="1"
+                                      title={active ? "Copy ảnh chính · Phím 1" : "Copy ảnh chính"}
+                                      aria-keyshortcuts={active ? "1" : undefined}
+                                      aria-label="Copy ảnh chính"
+                                      className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.32] bg-[#d8c99f]/[0.055] text-[#eadfbe] hover:border-[#f1e5c2]/[0.55] hover:bg-[#d8c99f]/10`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleCopyProductRepresentativeImage(product);
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="1"
+                                      />
+                                      {renderCopyIcon(`cover-${product._id}`)}
+                                      <span className=" truncate whitespace-nowrap">Ảnh Chính</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="sapphire"
+                                      data-product-action-shortcut="2"
+                                      title={active ? "Chia sẻ sản phẩm · Phím 2" : "Chia sẻ sản phẩm"}
+                                      aria-keyshortcuts={active ? "2" : undefined}
+                                      aria-label="Chia sẻ sản phẩm"
+                                      className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.32] bg-[#d8c99f]/[0.055] text-[#eadfbe] hover:border-[#f1e5c2]/[0.55] hover:bg-[#d8c99f]/10`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleShareProduct(product);
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="2"
+                                      />
+                                      {copiedKey === `share-product-${product._id}` ? (
+                                        <FiCheck
+                                          aria-hidden="true"
+                                          className={iconClassName}
+                                        />
+                                      ) : (
+                                        <FiShare2
+                                          aria-hidden="true"
+                                          className={iconClassName}
+                                        />
+                                      )}
+                                      <span className=" truncate whitespace-nowrap">Chia sẻ</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="indigo"
+                                      data-product-action-shortcut="6"
+                                      title={active ? "Copy nguyên bản mô tả · Phím 6" : "Copy nguyên bản mô tả"}
+                                      aria-keyshortcuts={active ? "6" : undefined}
+                                      aria-label="Copy nguyên bản mô tả"
+                                      className={`${productActionButtonBaseClassName} border-white/[0.12] bg-white/[0.025] text-slate-200 hover:border-[#d8c99f]/[0.35] hover:bg-[#d8c99f]/[0.055] hover:text-[#eadfbe]`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleCopyField(
+                                          `post-${product._id}`,
+                                          "post",
+                                          composeCopyText(
+                                            descriptionPreview,
+                                            activeContactText,
+                                            includeSocialTags,
+                                          ),
+                                        );
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="6"
+                                      />
+                                      {renderCopyIcon(`post-${product._id}`)}
+                                      <span className=" truncate whitespace-nowrap">Post</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="amber"
+                                      data-product-action-shortcut="3"
+                                      title={active ? "Copy comment sản phẩm · Phím 3" : "Copy comment sản phẩm"}
+                                      aria-keyshortcuts={active ? "3" : undefined}
+                                      aria-label="Copy comment sản phẩm"
+                                      className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.42] bg-[#d8c99f]/[0.07] text-[#f1e5c2] hover:border-[#f1e5c2]/[0.65] hover:bg-[#d8c99f]/[0.12]`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleCopyField(
+                                          `cmt-${product._id}`,
+                                          "cmt",
+                                          appendRandomSocialTagsForCopy(
+                                            buildCommentContentText(
+                                              product.name,
+                                              descriptionPreview,
+                                              product.priceText,
+                                              activeContactText,
+                                              product.contentType,
+                                              product.realEstateComment,
+                                            ),
+                                            false,
+                                            [descriptionPreview, product.realEstateComment].join("\n"),
+                                          ),
+                                        );
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="3"
+                                      />
+                                      {renderCopyIcon(`cmt-${product._id}`)}
+                                      <span className=" truncate whitespace-nowrap">Cmt</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="teal"
+                                      data-product-action-shortcut="4"
+                                      title={active ? "Tải ảnh sản phẩm · Phím 4" : "Tải ảnh sản phẩm"}
+                                      aria-keyshortcuts={active ? "4" : undefined}
+                                      aria-label="Tải ảnh sản phẩm"
+                                      className={`${productActionButtonBaseClassName} border-[#b9c4d6]/25 bg-[#b9c4d6]/[0.045] text-[#d9e1ed] hover:border-[#d8c99f]/40 hover:bg-[#d8c99f]/[0.065] hover:text-[#eadfbe]`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        handleDownloadProductImages(product);
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="4"
+                                      />
+                                      <FiDownload
+                                        aria-hidden="true"
+                                        className={iconClassName}
+                                      />
+                                      <span className=" truncate whitespace-nowrap">Tải ảnh</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="violet"
+                                      data-product-action-shortcut="5"
+                                      title={active ? "Copy tên sản phẩm · Phím 5" : "Copy tên sản phẩm"}
+                                      aria-keyshortcuts={active ? "5" : undefined}
+                                      aria-label="Copy tên sản phẩm"
+                                      className={`${productActionButtonBaseClassName} border-white/[0.12] bg-white/[0.025] text-slate-200 hover:border-[#d8c99f]/[0.35] hover:bg-[#d8c99f]/[0.055] hover:text-[#eadfbe]`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleCopyField(
+                                          `name-${product._id}`,
+                                          "tên",
+                                          product.name,
+                                        );
+                                      }}
+                                    >
+                                      <ProductActionShortcutBadge
+                                        active={active}
+                                        shortcut="5"
+                                      />
+                                      {renderCopyIcon(`name-${product._id}`)}
+                                      <span className=" truncate whitespace-nowrap">Tên</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      data-luxury-accent="cyan"
+                                      title="Tra cứu sản phẩm"
+                                      aria-label="Tra cứu sản phẩm"
+                                      className={`${productActionButtonBaseClassName} col-span-2 border-cyan-300/[0.32] bg-cyan-300/[0.055] text-cyan-100 hover:border-cyan-200/[0.6] hover:bg-cyan-300/[0.1]`}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        openProductQuestion(product);
+                                      }}
+                                    >
+                                      <FiSearch aria-hidden="true" className={iconClassName} />
+                                      <span className="truncate whitespace-nowrap">Tra cứu</span>
+                                    </button>
+
+                                    {isWriteAccessUnlocked ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          data-luxury-accent={productDone ? "sapphire" : "emerald"}
+                                          title={productDone ? "Bỏ DONE" : "Đánh dấu DONE"}
+                                          aria-label={productDone ? "Bỏ DONE" : "Đánh dấu DONE"}
+                                          className={`${productActionButtonBaseClassName} ${productDone
+                                            ? "border-white/20 bg-white/[0.055] text-slate-100 hover:border-white/35 hover:bg-white/[0.08]"
+                                            : "border-emerald-300/[0.38] bg-emerald-300/[0.06] text-emerald-100 hover:border-emerald-200/60 hover:bg-emerald-300/10"
+                                            }`}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            void toggleProductDone(product._id);
+                                          }}
+                                        >
+                                          <FiCheckCircle
+                                            aria-hidden="true"
+                                            className={iconClassName}
+                                          />
+                                          <span className=" truncate whitespace-nowrap">
+                                            {productDone ? "DONE" : "Chưa bán"}
+                                          </span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          data-luxury-accent="rose"
+                                          title="Xóa sản phẩm"
+                                          aria-label="Xóa sản phẩm"
+                                          className={`${productActionButtonBaseClassName} border-rose-300/[0.28] bg-rose-300/[0.045] text-rose-100 hover:border-rose-300/[0.55] hover:bg-rose-300/[0.08]`}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            void handleDelete(product._id);
+                                          }}
+                                        >
+                                          <FiTrash2
+                                            aria-hidden="true"
+                                            className={iconClassName}
+                                          />
+                                          <span className=" truncate whitespace-nowrap">Xóa</span>
+                                        </button>
+                                      </>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                      </Fragment>
+                    ))}
+                    {trailingSpacerHeight > 0 ? (
                       <div
                         aria-hidden="true"
                         className="col-span-full pointer-events-none"
                         style={{
                           gridColumn: "1 / -1",
-                          height: `${segment.beforeSpacerHeight}px`,
+                          height: `${trailingSpacerHeight}px`,
                         }}
                       />
                     ) : null}
-                    {categoryProducts
-                      .slice(segment.startIndex, segment.endIndex)
-                      .map((product, segmentIndex) => {
-                  const index = segment.startIndex + segmentIndex;
-                  const descriptionPreview =
-                    product.description.trim() ||
-                    settings.commonDescription.trim();
-                  const active = selectedProductId === product._id;
-                  const expanded = expandedProductIds.has(product._id);
-                  const productDone = product.isDone;
-                  const pinText = product.pin.trim();
-                  const statusText = product.status.trim();
-                  const imagesDownloaded =
-                    downloadedProductIds.has(product._id);
-                  const pendingImageCount = [
-                    ...product.images,
-                    ...product.internalImages,
-                  ].filter((image) => !isUploadedProductImage(image)).length;
-
-                  return (
-                    <article
-                      key={`${activeCategoryTab}-${product._id}`}
-                      data-product-card="true"
-                      data-virtual-index={index}
-                      data-active={active}
-                      data-done={productDone}
-                      data-content-type={product.contentType}
-                      data-category-colored={
-                        product.category ? "true" : undefined
-                      }
-                      style={{
-                        ...createCategoryColorStyle(
-                          product.category,
-                          settings.categoryColors,
-                        ),
-                        animationDelay: `${Math.min(index * 34, 340)}ms`,
-                        animation: wasRenderedBefore(index) ? "none" : undefined,
-                        contentVisibility: "auto",
-                        containIntrinsicSize: "520px",
-                      }}
-                      className={`luxury-product-card product-wave-card group min-w-0 overflow-hidden border transition duration-300 hover:-translate-y-1 ${productDone && !active ? "opacity-65" : ""
-                        } ${active
-                          ? "border-[#e8d9ae]/70 bg-[#15140f]"
-                          : "border-[#d8c99f]/[0.15] bg-[#0b0e14]"
-                        }`}
-                      onClickCapture={() => setSelectedProductId(product._id)}
-                    >
-                      <button
-                        type="button"
-                        data-image-surface="true"
-                        className={`luxury-product-image relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden ${productDone
-                          ? "after:absolute after:inset-0 after:bg-slate-950/30"
-                          : ""
-                          }`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openImageAlbum({
-                            productId: product._id,
-                            title: product.name,
-                            description: descriptionPreview,
-                            priceText: product.priceText,
-                            contentType: product.contentType,
-                            realEstateComment: product.realEstateComment,
-                            images: product.images,
-                            internalImages: product.internalImages,
-                          });
-                        }}
-                      >
-                        {product.images[0] ? (
-                          <img
-                            src={createCloudinaryThumbnailUrl(
-                              product.images[0].dataUrl,
-                              480,
-                            )}
-                            alt={product.name}
-                            width={480}
-                            height={480}
-                            loading={index < 4 ? "eager" : "lazy"}
-                            decoding="async"
-                            fetchPriority={index < 4 ? "high" : "low"}
-                            className={`h-full w-full object-contain transition glass duration-300 group-hover:scale-[1.02] ${productDone ? "blur-[2px] grayscale opacity-40" : ""
-                              }`}
-                          />
-                        ) : (
-                          <FiImage
-                            aria-hidden="true"
-                            className={`${iconClassName} text-slate-600`}
-                          />
-                        )}
-
-                        <div className="absolute left-2 top-2 z-10 flex items-center gap-1 border border-[#d8c99f]/20 bg-black/70 px-2 py-0.5 text-[10px] font-black text-[#eadfbe] backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
-                          <FiImage aria-hidden="true" className={iconClassName} />
-                          {product.images.length}
-                        </div>
-
-                        {imagesDownloaded ? (
-                          <span
-                            title="Ảnh đã được đánh dấu tải về trong phiên này"
-                            className="absolute left-2 top-9 z-10 border border-emerald-200/35 bg-emerald-300/15 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-emerald-100 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
-                          >
-                            Ảnh đã tải
-                          </span>
-                        ) : null}
-
-                        {pendingImageCount > 0 ? (
-                          <span
-                            title={`${pendingImageCount} ảnh đang tải nền lên Cloudinary`}
-                            className={`absolute left-2 ${imagesDownloaded ? "top-[50px]" : "top-9"} z-10 border border-cyan-200/35 bg-cyan-300/15 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-cyan-50 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]`}
-                          >
-                            Đang tải {pendingImageCount} ảnh
-                          </span>
-                        ) : null}
-
-                        <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1">
-                          {pinText ? (
-                            <span
-                              title={`Pin: ${pinText}`}
-                              className="flex max-w-[120px] items-center gap-1 border border-emerald-200/25 bg-black/70 px-2 py-0.5 text-[10px] font-black text-emerald-100 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
-                            >
-                              <FiBattery
-                                aria-hidden="true"
-                                className={iconClassName}
-                              />
-                              <span className="truncate">{pinText}</span>
-                            </span>
-                          ) : null}
-
-                          {statusText ? (
-                            <span
-                              title={`Trạng thái: ${statusText}`}
-                              className="max-w-[120px] truncate border border-[#d8c99f]/25 bg-black/70 px-2 py-0.5 text-[9px] font-black text-[#eadfbe] backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]"
-                            >
-                              {statusText}
-                            </span>
-                          ) : null}
-
-                          {productDone ? (
-                            <span className="border border-white/35 bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-950 [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
-                              DONE
-                            </span>
-                          ) : null}
-
-                          {active ? (
-                            <span className="border border-[#f1e5c2]/80 bg-[linear-gradient(135deg,#f2e8cd,#bda66d)] px-2 py-1 text-[10px] font-black text-[#17130a] [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
-                              ACTIVE
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-
-                      <div className="flex min-w-0 flex-col gap-2 p-2">
-                        <div className="">
-                          {isPropertyContentType(product.contentType) || product.category ? (
-                            <div className="mb-1 flex min-w-0 items-center gap-1.5">
-                              {isPropertyContentType(product.contentType) ? (
-                                <span className="shrink-0 border border-amber-300/40 bg-amber-300/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-amber-100">
-                                  {getContentTypeTag(product.contentType)}
-                                </span>
-                              ) : null}
-                              {product.category ? (
-                                <span className="category-color-label min-w-0 truncate border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-[0.12em]">
-                                  {product.category}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : null}
-
-                          <button
-                            type="button"
-                            data-product-name="true"
-                            className={`${fullCardItemNameClassName} !whitespace-normal !overflow-visible !flex-wrap text-left text-[12px] font-black leading-[18px] text-white transition hover:text-[#f1e5c2]`}
-                            title={isWriteAccessUnlocked ? "Bấm để sửa sản phẩm" : "Bấm để xem thêm mô tả"}
-                            onClick={(event) => {
-                              event.stopPropagation();
-
-                              if (isWriteAccessUnlocked) {
-                                handleEdit(product);
-                                return;
-                              }
-
-                              toggleExpandedProduct(product._id);
-                            }}
-                          >
-                            {product.name}
-                          </button>
-                          <div className="mt-1 truncate text-xs font-black text-[#f1e5c2]">
-                            {product.priceText || "Chưa có giá"}
-                          </div>
-                        </div>
-
-                        {expanded ? (
-                          <div
-                            role="button"
-                            tabIndex={0}
-                            aria-expanded="true"
-                            className="w-full min-w-0 cursor-pointer border border-[#d8c99f]/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.035),rgba(255,255,255,0.012))] p-2 transition hover:border-[#d8c99f]/30 hover:bg-[#d8c99f]/[0.045]"
-                            onClick={(event) => {
-                              event.stopPropagation();
-
-                              const selection = getActiveInteractionWindow().getSelection();
-                              if (selection && !selection.isCollapsed && selection.toString().trim()) {
-                                return;
-                              }
-
-                              toggleExpandedProduct(product._id);
-                            }}
-                            onKeyDown={(event) => {
-                              event.stopPropagation();
-
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                toggleExpandedProduct(product._id);
-                              }
-                            }}
-                          >
-                            <div className="w-full min-w-0 whitespace-pre-wrap text-[10px] leading-[16px] text-slate-300 [overflow-wrap:anywhere]">
-                              {renderDescriptionText(
-                                product._id,
-                                descriptionPreview,
-                                true,
-                              )}
-                            </div>
-                            {selectedDescriptionCopy?.productId === product._id &&
-                              selectedDescriptionCopy.text ? (
-                              <button
-                                type="button"
-                                data-luxury-accent="emerald"
-                                className="mt-2 inline-flex w-full items-center justify-center gap-1 border border-emerald-300/40 bg-emerald-300/[0.07] px-1.5 py-1 text-[9px] font-black text-emerald-100 transition hover:border-emerald-200/60 hover:bg-emerald-300/[0.12] active:opacity-80"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void handleCopySelectedDescription(product._id);
-                                }}
-                              >
-                                {renderCopyIcon(`selected-description-${product._id}`)}
-                                Copy phần đã chọn
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="mt-2 inline-flex w-full items-center justify-center border border-[#d8c99f]/20 bg-[#d8c99f]/[0.045] px-2 py-1.5 text-[10px] font-black text-slate-200 transition hover:border-[#d8c99f]/40 hover:bg-[#d8c99f]/[0.08] hover:text-[#f1e5c2]"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                toggleExpandedProduct(product._id);
-                              }}
-                            >
-                              Thu gọn
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="flex min-h-9 w-full items-center justify-center border border-[#d8c99f]/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.035),rgba(255,255,255,0.012))] px-2 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-slate-300 transition hover:border-[#d8c99f]/30 hover:bg-[#d8c99f]/[0.045] hover:text-[#f1e5c2]"
-                            title="Xem chi tiết mô tả"
-                            aria-label="Xem chi tiết mô tả"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleExpandedProduct(product._id);
-                            }}
-                          >
-                            XEM CHI TIẾT
-                          </button>
-                        )}
-
-                        <div className="grid  grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            data-luxury-accent="cyan"
-                            data-product-action-shortcut="1"
-                            title={active ? "Copy ảnh chính · Phím 1" : "Copy ảnh chính"}
-                            aria-keyshortcuts={active ? "1" : undefined}
-                            aria-label="Copy ảnh chính"
-                            className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.32] bg-[#d8c99f]/[0.055] text-[#eadfbe] hover:border-[#f1e5c2]/[0.55] hover:bg-[#d8c99f]/10`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleCopyProductRepresentativeImage(product);
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="1"
-                            />
-                            {renderCopyIcon(`cover-${product._id}`)}
-                            <span className=" truncate whitespace-nowrap">Ảnh Chính</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-luxury-accent="sapphire"
-                            data-product-action-shortcut="2"
-                            title={active ? "Chia sẻ sản phẩm · Phím 2" : "Chia sẻ sản phẩm"}
-                            aria-keyshortcuts={active ? "2" : undefined}
-                            aria-label="Chia sẻ sản phẩm"
-                            className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.32] bg-[#d8c99f]/[0.055] text-[#eadfbe] hover:border-[#f1e5c2]/[0.55] hover:bg-[#d8c99f]/10`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleShareProduct(product);
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="2"
-                            />
-                            {copiedKey === `share-product-${product._id}` ? (
-                              <FiCheck
-                                aria-hidden="true"
-                                className={iconClassName}
-                              />
-                            ) : (
-                              <FiShare2
-                                aria-hidden="true"
-                                className={iconClassName}
-                              />
-                            )}
-                            <span className=" truncate whitespace-nowrap">Chia sẻ</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-luxury-accent="indigo"
-                            data-product-action-shortcut="6"
-                            title={active ? "Copy nguyên bản mô tả · Phím 6" : "Copy nguyên bản mô tả"}
-                            aria-keyshortcuts={active ? "6" : undefined}
-                            aria-label="Copy nguyên bản mô tả"
-                            className={`${productActionButtonBaseClassName} border-white/[0.12] bg-white/[0.025] text-slate-200 hover:border-[#d8c99f]/[0.35] hover:bg-[#d8c99f]/[0.055] hover:text-[#eadfbe]`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleCopyField(
-                                `post-${product._id}`,
-                                "post",
-                                composeCopyText(
-                                  descriptionPreview,
-                                  activeContactText,
-                                  includeSocialTags,
-                                ),
-                              );
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="6"
-                            />
-                            {renderCopyIcon(`post-${product._id}`)}
-                            <span className=" truncate whitespace-nowrap">Post</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-luxury-accent="amber"
-                            data-product-action-shortcut="3"
-                            title={active ? "Copy comment sản phẩm · Phím 3" : "Copy comment sản phẩm"}
-                            aria-keyshortcuts={active ? "3" : undefined}
-                            aria-label="Copy comment sản phẩm"
-                            className={`${productActionButtonBaseClassName} border-[#d8c99f]/[0.42] bg-[#d8c99f]/[0.07] text-[#f1e5c2] hover:border-[#f1e5c2]/[0.65] hover:bg-[#d8c99f]/[0.12]`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleCopyField(
-                                `cmt-${product._id}`,
-                                "cmt",
-                                appendRandomSocialTagsForCopy(
-                                  buildCommentContentText(
-                                    product.name,
-                                    descriptionPreview,
-                                    product.priceText,
-                                    activeContactText,
-                                    product.contentType,
-                                    product.realEstateComment,
-                                  ),
-                                  false,
-                                  [descriptionPreview, product.realEstateComment].join("\n"),
-                                ),
-                              );
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="3"
-                            />
-                            {renderCopyIcon(`cmt-${product._id}`)}
-                            <span className=" truncate whitespace-nowrap">Cmt</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-luxury-accent="teal"
-                            data-product-action-shortcut="4"
-                            title={active ? "Tải ảnh sản phẩm · Phím 4" : "Tải ảnh sản phẩm"}
-                            aria-keyshortcuts={active ? "4" : undefined}
-                            aria-label="Tải ảnh sản phẩm"
-                            className={`${productActionButtonBaseClassName} border-[#b9c4d6]/25 bg-[#b9c4d6]/[0.045] text-[#d9e1ed] hover:border-[#d8c99f]/40 hover:bg-[#d8c99f]/[0.065] hover:text-[#eadfbe]`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handleDownloadProductImages(product);
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="4"
-                            />
-                            <FiDownload
-                              aria-hidden="true"
-                              className={iconClassName}
-                            />
-                            <span className=" truncate whitespace-nowrap">Tải ảnh</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-luxury-accent="violet"
-                            data-product-action-shortcut="5"
-                            title={active ? "Copy tên sản phẩm · Phím 5" : "Copy tên sản phẩm"}
-                            aria-keyshortcuts={active ? "5" : undefined}
-                            aria-label="Copy tên sản phẩm"
-                            className={`${productActionButtonBaseClassName} border-white/[0.12] bg-white/[0.025] text-slate-200 hover:border-[#d8c99f]/[0.35] hover:bg-[#d8c99f]/[0.055] hover:text-[#eadfbe]`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleCopyField(
-                                `name-${product._id}`,
-                                "tên",
-                                product.name,
-                              );
-                            }}
-                          >
-                            <ProductActionShortcutBadge
-                              active={active}
-                              shortcut="5"
-                            />
-                            {renderCopyIcon(`name-${product._id}`)}
-                            <span className=" truncate whitespace-nowrap">Tên</span>
-                          </button>
-
-                          {isWriteAccessUnlocked ? (
-                            <>
-                              <button
-                                type="button"
-                                data-luxury-accent={productDone ? "sapphire" : "emerald"}
-                                title={productDone ? "Bỏ DONE" : "Đánh dấu DONE"}
-                                aria-label={productDone ? "Bỏ DONE" : "Đánh dấu DONE"}
-                                className={`${productActionButtonBaseClassName} ${productDone
-                                  ? "border-white/20 bg-white/[0.055] text-slate-100 hover:border-white/35 hover:bg-white/[0.08]"
-                                  : "border-emerald-300/[0.38] bg-emerald-300/[0.06] text-emerald-100 hover:border-emerald-200/60 hover:bg-emerald-300/10"
-                                  }`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void toggleProductDone(product._id);
-                                }}
-                              >
-                                <FiCheckCircle
-                                  aria-hidden="true"
-                                  className={iconClassName}
-                                />
-                                <span className=" truncate whitespace-nowrap">
-                                  {productDone ? "DONE" : "Chưa bán"}
-                                </span>
-                              </button>
-
-                              <button
-                                type="button"
-                                data-luxury-accent="rose"
-                                title="Xóa sản phẩm"
-                                aria-label="Xóa sản phẩm"
-                                className={`${productActionButtonBaseClassName} border-rose-300/[0.28] bg-rose-300/[0.045] text-rose-100 hover:border-rose-300/[0.55] hover:bg-rose-300/[0.08]`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void handleDelete(product._id);
-                                }}
-                              >
-                                <FiTrash2
-                                  aria-hidden="true"
-                                  className={iconClassName}
-                                />
-                                <span className=" truncate whitespace-nowrap">Xóa</span>
-                              </button>
-                            </>
-                          ) : null}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-                  </Fragment>
-                ))}
-                {trailingSpacerHeight > 0 ? (
-                  <div
-                    aria-hidden="true"
-                    className="col-span-full pointer-events-none"
-                    style={{
-                      gridColumn: "1 / -1",
-                      height: `${trailingSpacerHeight}px`,
-                    }}
-                  />
-                ) : null}
                   </div>
                 )}
               </VirtualizedGridHost>
@@ -20705,9 +20794,19 @@ export default function LocalPage({
       </section>
 
       {activeModal ? (
-        <div className="luxury-modal-overlay fixed inset-0 z-modal flex h-dvh w-full items-center justify-center overflow-hidden p-2 lg:p-4">
+        <div
+          className={`luxury-modal-overlay fixed inset-0 z-modal flex h-dvh w-full ${activeModal === "productQuestion" && isQuestionInputFocused
+            ? "items-start xl:items-center"
+            : "items-center"
+            } justify-center overflow-hidden p-2 lg:p-4`}
+        >
           <div
-            className="luxury-modal flex h-[calc(100dvh-1rem)] w-full min-w-0 flex-col overflow-hidden border lg:h-[calc(100dvh-2rem)]"
+            className={`luxury-modal flex w-full min-w-0 flex-col overflow-hidden border ${activeModal === "productQuestion"
+              ? "h-auto max-h-[calc(100dvh-2rem)] max-w-lg"
+              : activeModal === "extensions"
+                ? "h-auto max-h-[calc(100dvh-2rem)] max-w-2xl"
+                : "h-[calc(100dvh-1rem)] lg:h-[calc(100dvh-2rem)]"
+              }`}
             data-shortcuts-modal={activeModal === "shortcuts" ? "true" : undefined}
           >
             <div className="luxury-modal-titlebar flex min-w-0 shrink-0 items-center justify-between gap-3 border-b p-2.5">
@@ -20777,6 +20876,12 @@ export default function LocalPage({
                   {activeModal === "deviceSettings" ? (
                     <FiMonitor aria-hidden="true" className={iconClassName} />
                   ) : null}
+                  {activeModal === "extensions" ? (
+                    <FiDownload aria-hidden="true" className={iconClassName} />
+                  ) : null}
+                  {activeModal === "productQuestion" ? (
+                    <FiSearch aria-hidden="true" className={iconClassName} />
+                  ) : null}
                 </div>
 
                 <div className="min-w-0">
@@ -20825,6 +20930,8 @@ export default function LocalPage({
                     {activeModal === "contentNavigation" ? "Điều hướng" : null}
                     {activeModal === "shortcuts" ? "Phím tắt" : null}
                     {activeModal === "deviceSettings" ? "Thiết bị" : null}
+                    {activeModal === "extensions" ? "Extensions" : null}
+                    {activeModal === "productQuestion" ? "Tra cứu" : null}
                   </h2>
                 </div>
               </div>
@@ -20839,8 +20946,68 @@ export default function LocalPage({
             </div>
 
             <div
-              className={`min-h-0 min-w-0 flex-1 overflow-x-hidden bg-[radial-gradient(circle_at_50%_0,rgba(216,201,159,0.035),transparent_36%)] p-2 ${activeModal === "imageAlbum" || activeModal === "productList" || activeModal === "product" || activeModal === "imageOverlayEditor" ? "overflow-hidden" : "overflow-y-auto"}`}
+              className={`min-h-0 min-w-0 ${activeModal === "productQuestion" || activeModal === "extensions" ? "flex-none" : "flex-1"} overflow-x-hidden bg-[radial-gradient(circle_at_50%_0,rgba(216,201,159,0.035),transparent_36%)] p-2 ${activeModal === "imageAlbum" || activeModal === "productList" || activeModal === "product" || activeModal === "imageOverlayEditor" ? "overflow-hidden" : "overflow-y-auto"}`}
             >
+              {activeModal === "productQuestion" ? (
+                <form
+                  action="https://www.google.com/search"
+                  method="GET"
+                  target="_blank"
+                  className="mx-auto grid w-full max-w-lg gap-3 p-2"
+                  onSubmit={() => {
+                    // Let the browser perform a native target=_blank form submit.
+                    // This preserves the click's user activation and avoids JS popup blockers.
+                    window.setTimeout(closeModal, 0);
+                  }}
+                >
+                  <input
+                    type="hidden"
+                    name="q"
+                    value={getProductQuestionSearchQuery()}
+                  />
+                  <div className="border border-cyan-300/20 bg-cyan-300/[0.045] p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-cyan-200/75">Sản phẩm cần tra cứu</p>
+                    <p className="mt-1 break-words text-sm font-black text-white">
+                      {questionProduct
+                        ? normalizeCopiedText(questionProduct.name)
+                        : "Không tìm thấy sản phẩm"}
+                    </p>
+                  </div>
+
+                  <label className="grid gap-1.5">
+                    <span className="text-xs font-bold text-slate-200">Nội dung muốn tìm hiểu</span>
+                    <input
+                      autoFocus
+                      required
+                      type="text"
+                      value={questionInput}
+                      onChange={(event) => setQuestionInput(event.target.value)}
+                      onFocus={() => setIsQuestionInputFocused(true)}
+                      onBlur={() => setIsQuestionInputFocused(false)}
+                      placeholder="Nhập câu hỏi hoặc từ khóa cần tìm..."
+                      className="min-h-11 w-full border border-white/15 bg-slate-950/80 px-3 py-2 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/60"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      className="min-h-10 border border-white/15 bg-white/[0.035] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/[0.07]"
+                      onClick={closeModal}
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!questionInput.trim() || !questionProduct}
+                      className="min-h-10 border border-cyan-200/50 bg-cyan-300/15 px-3 py-2 text-xs font-black text-cyan-100 transition hover:bg-cyan-300/25 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Xác nhận và tìm
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
               {activeModal === "deviceSettings" ? (
                 <section className="mx-auto grid w-full max-w-xl gap-3">
                   <div className="border border-[#d8c99f]/20 bg-[linear-gradient(145deg,rgba(216,201,159,0.07),rgba(255,255,255,0.015))] p-3">
@@ -20887,6 +21054,54 @@ export default function LocalPage({
                       <FiMonitor aria-hidden="true" className="h-4 w-4" />
                       iOS
                     </button>
+                  </div>
+                </section>
+              ) : null}
+
+              {activeModal === "extensions" ? (
+                <section className="mx-auto grid w-full max-w-2xl gap-3 p-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-white">Thư viện tiện ích</h3>
+                      <p className="mt-0.5 text-[10px] text-slate-400">
+                        Tải các extension được cung cấp cùng Local App.
+                      </p>
+                    </div>
+                    <span className="shrink-0 border border-[#d8c99f]/20 bg-[#d8c99f]/[0.06] px-2 py-1 text-[10px] font-bold text-[#eadfbe]">
+                      {BROWSER_EXTENSION_CATALOG.length} tiện ích
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+                    {BROWSER_EXTENSION_CATALOG.map((extension) => (
+                      <article
+                        key={extension.id}
+                        className="flex min-w-0 items-center gap-3 border border-white/10 bg-slate-950/65 p-3 transition hover:border-[#d8c99f]/30"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-[#d8c99f]/25 bg-[#d8c99f]/[0.07] text-[#eadfbe]">
+                          <FiDownload aria-hidden="true" className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h4 className="truncate text-xs font-black text-white">
+                            {extension.name}
+                          </h4>
+                          <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-slate-400">
+                            {extension.description}
+                          </p>
+                          <span className="mt-1 inline-flex border border-white/10 bg-white/[0.035] px-1.5 py-0.5 text-[9px] font-semibold text-slate-400">
+                            {extension.platform}
+                          </span>
+                        </div>
+                        <a
+                          href={extension.downloadUrl}
+                          download={extension.fileName}
+                          className="flex min-h-9 shrink-0 items-center justify-center gap-1.5 border border-[#f0e3c0]/70 bg-[linear-gradient(135deg,#f2e8cd_0%,#c9b47c_52%,#eadcb8_100%)] px-3 py-2 text-[10px] font-black text-[#17130a] transition hover:brightness-105 active:scale-[0.98]"
+                        >
+                          <FiDownload aria-hidden="true" className="h-3.5 w-3.5" />
+                          Tải
+                        </a>
+                      </article>
+                    ))}
                   </div>
                 </section>
               ) : null}
@@ -25240,88 +25455,88 @@ export default function LocalPage({
                           ref={gridRef}
                           className="grid min-h-0 flex-1 auto-rows-max grid-cols-3 content-start gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-2"
                         >
-                      {renderSegments.map((segment) => (
-                        <Fragment key={`${segment.startIndex}-${segment.endIndex}`}>
-                          {segment.beforeSpacerHeight > 0 ? (
+                          {renderSegments.map((segment) => (
+                            <Fragment key={`${segment.startIndex}-${segment.endIndex}`}>
+                              {segment.beforeSpacerHeight > 0 ? (
+                                <div
+                                  aria-hidden="true"
+                                  className="col-span-full pointer-events-none"
+                                  style={{
+                                    gridColumn: "1 / -1",
+                                    height: `${segment.beforeSpacerHeight}px`,
+                                  }}
+                                />
+                              ) : null}
+                              {albumImages
+                                .slice(segment.startIndex, segment.endIndex)
+                                .map((image, segmentIndex) => {
+                                  const index = segment.startIndex + segmentIndex;
+                                  const active = image.id === selectedAlbumImage?.id;
+                                  const checked = selectedAlbumImageIds.has(image.id);
+                                  const internal = albumInternalImageIds.has(image.id);
+
+                                  return (
+                                    <button
+                                      key={image.id}
+                                      type="button"
+                                      data-virtual-index={index}
+                                      className={`group relative aspect-square w-full shrink-0 overflow-hidden rounded-md bg-slate-900 transition active:opacity-80 ${checked
+                                        ? " "
+                                        : active
+                                          ? " "
+                                          : " "
+                                        }`}
+                                      onClick={() => toggleSelectedAlbumImage(image.id)}
+                                      title={`${internal ? "Ảnh nội bộ" : "Ảnh chính"} ${index + 1}`}
+                                    >
+                                      <img
+                                        src={createCloudinaryThumbnailUrl(image.dataUrl, 240)}
+                                        alt={image.name}
+                                        width={240}
+                                        height={240}
+                                        loading="lazy"
+                                        decoding="async"
+                                        fetchPriority="low"
+                                        className="h-full w-full object-cover"
+                                      />
+                                      <span
+                                        className={`absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-black ${active
+                                          ? "bg-amber-200 text-slate-950"
+                                          : "bg-black/70 text-white"
+                                          }`}
+                                      >
+                                        {index + 1}
+                                      </span>
+
+                                      {internal ? (
+                                        <span className="absolute bottom-1 left-1 rounded-md bg-violet-300 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                                          Nội bộ
+                                        </span>
+                                      ) : null}
+
+                                      {checked ? (
+                                        <span className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-emerald-300 text-slate-950  ">
+                                          <FiCheck
+                                            aria-hidden="true"
+                                            className="h-3.5 w-3.5"
+                                          />
+                                        </span>
+                                      ) : null}
+                                    </button>
+                                  );
+                                })}
+                            </Fragment>
+                          ))}
+                          {trailingSpacerHeight > 0 ? (
                             <div
                               aria-hidden="true"
                               className="col-span-full pointer-events-none"
                               style={{
                                 gridColumn: "1 / -1",
-                                height: `${segment.beforeSpacerHeight}px`,
+                                height: `${trailingSpacerHeight}px`,
                               }}
                             />
                           ) : null}
-                          {albumImages
-                            .slice(segment.startIndex, segment.endIndex)
-                            .map((image, segmentIndex) => {
-                        const index = segment.startIndex + segmentIndex;
-                        const active = image.id === selectedAlbumImage?.id;
-                        const checked = selectedAlbumImageIds.has(image.id);
-                        const internal = albumInternalImageIds.has(image.id);
-
-                        return (
-                          <button
-                            key={image.id}
-                            type="button"
-                            data-virtual-index={index}
-                            className={`group relative aspect-square w-full shrink-0 overflow-hidden rounded-md bg-slate-900 transition active:opacity-80 ${checked
-                              ? " "
-                              : active
-                                ? " "
-                                : " "
-                              }`}
-                            onClick={() => toggleSelectedAlbumImage(image.id)}
-                            title={`${internal ? "Ảnh nội bộ" : "Ảnh chính"} ${index + 1}`}
-                          >
-                            <img
-                              src={createCloudinaryThumbnailUrl(image.dataUrl, 240)}
-                              alt={image.name}
-                              width={240}
-                              height={240}
-                              loading="lazy"
-                              decoding="async"
-                              fetchPriority="low"
-                              className="h-full w-full object-cover"
-                            />
-                            <span
-                              className={`absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-black ${active
-                                ? "bg-amber-200 text-slate-950"
-                                : "bg-black/70 text-white"
-                                }`}
-                            >
-                              {index + 1}
-                            </span>
-
-                            {internal ? (
-                              <span className="absolute bottom-1 left-1 rounded-md bg-violet-300 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                                Nội bộ
-                              </span>
-                            ) : null}
-
-                            {checked ? (
-                              <span className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-emerald-300 text-slate-950  ">
-                                <FiCheck
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5"
-                                />
-                              </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                        </Fragment>
-                      ))}
-                      {trailingSpacerHeight > 0 ? (
-                        <div
-                          aria-hidden="true"
-                          className="col-span-full pointer-events-none"
-                          style={{
-                            gridColumn: "1 / -1",
-                            height: `${trailingSpacerHeight}px`,
-                          }}
-                        />
-                      ) : null}
                         </div>
                       )}
                     </VirtualizedGridHost>

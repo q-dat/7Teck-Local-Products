@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Local Product Gallery",
+  "version": "1.0.0",
+  "description": "Duyệt ảnh đại diện Technology chưa DONE và có ảnh, tìm kiếm, xem Cmt và copy ảnh chính.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage",
+    "clipboardWrite",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Mở Product Gallery"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "minimum_chrome_version": "114"
+}

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Local Posting Queue",
+  "version": "1.0.0",
+  "description": "Side Panel đăng bài gọn, đọc Technology từ Local và lưu ảnh cũ vào _trash trước khi tải.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "downloads",
+    "clipboardWrite",
+    "storage",
+    "unlimitedStorage",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Mở hàng đợi Đăng bài"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "minimum_chrome_version": "114"
+}

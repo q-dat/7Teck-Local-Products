@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng bài</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Đăng bài</h1>
+        <p id="connection" class="connection">Chưa có dữ liệu</p>
+      </div>
+      <div class="top-actions">
+        <button id="link-image-folder" class="button subtle" type="button" title="Liên kết thư mục ảnh máy">Thư mục ảnh</button>
+        <button id="refresh" class="button subtle" type="button">Đồng bộ</button>
+      </div>
+    </header>
+
+    <div class="folder-line">
+      <span id="folder-status">Ảnh máy: chưa liên kết</span>
+    </div>
+
+    <section id="categories-view" class="view">
+      <div class="view-heading">
+        <strong>Danh mục</strong>
+        <span id="total-count" class="muted">0 sản phẩm</span>
+      </div>
+      <div id="categories" class="categories"></div>
+      <div class="order-area">
+        <div class="view-heading">
+          <strong>Thứ tự</strong>
+          <span id="selected-count" class="muted">0 đã chọn</span>
+        </div>
+        <ol id="order-list" class="order-list"></ol>
+      </div>
+      <button id="start" class="button primary wide" type="button" disabled>Bắt đầu đăng bài</button>
+    </section>
+
+    <section id="queue-view" class="view hidden">
+      <div class="queue-heading">
+        <div class="queue-category" id="queue-category">DANH MỤC</div>
+        <span id="queue-counter" class="counter">1 / 1</span>
+      </div>
+
+      <div class="product-summary">
+        <img id="product-image" class="product-image hidden" alt="Ảnh đại diện sản phẩm" decoding="async">
+      </div>
+
+      <section class="content-card post-card">
+        <div class="card-heading">
+          <strong>Post</strong>
+          <button id="copy-post" class="text-button" type="button">Copy Post</button>
+        </div>
+        <pre id="post-text" class="content-text"></pre>
+      </section>
+
+      <section class="content-card contact-card">
+        <div class="card-heading">
+          <strong>Liên hệ</strong>
+          <select id="contact-select" aria-label="Chọn liên hệ"></select>
+        </div>
+        <pre id="contact-text" class="content-text contact-text"></pre>
+      </section>
+
+      <p id="queue-status" class="queue-status" aria-live="polite"></p>
+
+      <div class="queue-actions">
+        <button id="previous" class="button subtle" type="button">← Trước</button>
+        <button id="confirm" class="button primary" type="button">Xác nhận + tải ảnh</button>
+        <button id="next" class="button subtle" type="button">Sau →</button>
+      </div>
+      <button id="back-categories" class="back-button" type="button">Danh mục</button>
+    </section>
+
+    <section id="complete-view" class="view hidden">
+      <div class="complete-view">
+        <h2>Đã hết danh sách</h2>
+        <p id="complete-count" class="muted"></p>
+        <button id="review" class="button subtle wide" type="button">Xem lại</button>
+        <button id="finish" class="button primary wide" type="button">Hoàn tất</button>
+      </div>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
