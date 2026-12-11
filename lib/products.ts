@@ -10,20 +10,30 @@ type ImageLike = { publicId?: unknown };
 
 export const getProductPublicIds = (product: unknown): string[] => {
   if (!product || typeof product !== "object") return [];
-  const record = product as { images?: unknown; internalImages?: unknown; posters?: unknown };
+  const record = product as {
+    images?: unknown;
+    internalImages?: unknown;
+    posters?: unknown;
+  };
 
-  const imagePublicIds = [record.images, record.internalImages].flatMap((value) => {
-    if (!Array.isArray(value)) return [];
-    return value.flatMap((image) => {
-      const publicId = (image as ImageLike | null)?.publicId;
-      return typeof publicId === "string" && publicId.trim() ? [publicId.trim()] : [];
-    });
-  });
+  const imagePublicIds = [record.images, record.internalImages].flatMap(
+    (value) => {
+      if (!Array.isArray(value)) return [];
+      return value.flatMap((image) => {
+        const publicId = (image as ImageLike | null)?.publicId;
+        return typeof publicId === "string" && publicId.trim()
+          ? [publicId.trim()]
+          : [];
+      });
+    },
+  );
 
   const posterPublicIds = Array.isArray(record.posters)
     ? record.posters.flatMap((poster) => {
         const publicId = (poster as ImageLike | null)?.publicId;
-        return typeof publicId === "string" && publicId.trim() ? [publicId.trim()] : [];
+        return typeof publicId === "string" && publicId.trim()
+          ? [publicId.trim()]
+          : [];
       })
     : [];
 
@@ -31,7 +41,8 @@ export const getProductPublicIds = (product: unknown): string[] => {
 };
 
 export const validateProductInput = (value: unknown): ProductInput => {
-  if (!value || typeof value !== "object") throw new Error("Sản phẩm không hợp lệ");
+  if (!value || typeof value !== "object")
+    throw new Error("Sản phẩm không hợp lệ");
   const product = value as Partial<ProductRecord> & Record<string, unknown>;
 
   if (typeof product.name !== "string" || !product.name.trim()) {
@@ -40,18 +51,25 @@ export const validateProductInput = (value: unknown): ProductInput => {
 
   const posters = Array.isArray(product.posters) ? product.posters : [];
 
-  for (const image of [...(product.images ?? []), ...(product.internalImages ?? [])]) {
-    if (!image || typeof image !== "object") throw new Error("Ảnh không hợp lệ");
+  for (const image of [
+    ...(product.images ?? []),
+    ...(product.internalImages ?? []),
+  ]) {
+    if (!image || typeof image !== "object")
+      throw new Error("Ảnh không hợp lệ");
     if (!image.publicId || !image.dataUrl) {
       throw new Error("Ảnh chưa được upload hoàn tất lên Cloudinary");
     }
     if (image.dataUrl.startsWith("data:")) {
-      throw new Error("MongoDB không nhận ảnh Base64; hãy upload ảnh lên Cloudinary trước");
+      throw new Error(
+        "MongoDB không nhận ảnh Base64; hãy upload ảnh lên Cloudinary trước",
+      );
     }
   }
 
   for (const poster of posters) {
-    if (!poster || typeof poster !== "object") throw new Error("Poster không hợp lệ");
+    if (!poster || typeof poster !== "object")
+      throw new Error("Poster không hợp lệ");
     if (
       typeof poster.id !== "string" ||
       typeof poster.fileName !== "string" ||
@@ -72,7 +90,9 @@ export const validateProductInput = (value: unknown): ProductInput => {
 
   return {
     ...(fields as ProductInput),
-    categoryGroup: typeof product.categoryGroup === "string" ? product.categoryGroup : "",
+    fullName: typeof product.fullName === "string" ? product.fullName : "",
+    categoryGroup:
+      typeof product.categoryGroup === "string" ? product.categoryGroup : "",
     posters,
   };
 };
@@ -84,7 +104,10 @@ export const serializeProductRecord = (value: unknown): ProductRecord => {
 
   const source = value as Record<string, unknown>;
   const mongoId = source._id;
-  if (!mongoId || typeof mongoId !== "string" && typeof mongoId !== "object") {
+  if (
+    !mongoId ||
+    (typeof mongoId !== "string" && typeof mongoId !== "object")
+  ) {
     throw new Error("Sản phẩm MongoDB thiếu _id");
   }
 
@@ -93,13 +116,16 @@ export const serializeProductRecord = (value: unknown): ProductRecord => {
   delete fields.id;
   return {
     ...fields,
+    fullName: typeof source.fullName === "string" ? source.fullName : "",
     _id: String(mongoId),
   } as ProductRecord;
 };
 
 let legacyProductIndexesChecked = false;
 
-export const ensureLegacyProductIdMigration = async (): Promise<Record<string, string>> => {
+export const ensureLegacyProductIdMigration = async (): Promise<
+  Record<string, string>
+> => {
   await connectMongo();
 
   const legacyProducts = await ProductModel.collection
@@ -113,11 +139,13 @@ export const ensureLegacyProductIdMigration = async (): Promise<Record<string, s
   const storedMap = appState?.legacyProductIdMap;
   const legacyIdMap: Record<string, string> = {};
   if (storedMap && typeof storedMap === "object" && !Array.isArray(storedMap)) {
-    Object.entries(storedMap as Record<string, unknown>).forEach(([legacyId, mongoId]) => {
-      if (legacyId.trim() && isMongoObjectIdString(mongoId)) {
-        legacyIdMap[legacyId] = mongoId;
-      }
-    });
+    Object.entries(storedMap as Record<string, unknown>).forEach(
+      ([legacyId, mongoId]) => {
+        if (legacyId.trim() && isMongoObjectIdString(mongoId)) {
+          legacyIdMap[legacyId] = mongoId;
+        }
+      },
+    );
   }
 
   legacyProducts.forEach((product) => {
@@ -140,32 +168,36 @@ export const ensureLegacyProductIdMigration = async (): Promise<Record<string, s
   }
 
   if (!legacyProductIndexesChecked || legacyProducts.length > 0) {
-    const productIndexes = await ProductModel.collection.indexes().catch((error: unknown) => {
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === 26
-      ) {
-        return [];
-      }
-      throw error;
-    });
+    const productIndexes = await ProductModel.collection
+      .indexes()
+      .catch((error: unknown) => {
+        if (
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === 26
+        ) {
+          return [];
+        }
+        throw error;
+      });
     await Promise.all(
       productIndexes
         .filter((index) => index.name !== "_id_" && "id" in index.key)
         .map((index) =>
-          ProductModel.collection.dropIndex(index.name!).catch((error: unknown) => {
-            if (
-              error &&
-              typeof error === "object" &&
-              "code" in error &&
-              error.code === 27
-            ) {
-              return;
-            }
-            throw error;
-          }),
+          ProductModel.collection
+            .dropIndex(index.name!)
+            .catch((error: unknown) => {
+              if (
+                error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === 27
+              ) {
+                return;
+              }
+              throw error;
+            }),
         ),
     );
     legacyProductIndexesChecked = true;

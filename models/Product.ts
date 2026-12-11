@@ -36,6 +36,7 @@ const productPosterSchema = new Schema(
 
 const productSchema = new Schema(
   {
+    fullName: { type: String, default: "" },
     name: { type: String, required: true },
     description: { type: String, default: "" },
     pin: { type: String, default: "" },

@@ -2,11 +2,16 @@
   "name": "a",
   "version": "0.1.0",
   "private": true,
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "electron:compile": "tsc -p tsconfig.electron.json",
+    "electron:dev": "npm run electron:compile && concurrently --kill-others --names NEXT,DESKTOP \"next dev --webpack --hostname 127.0.0.1 --port 3000\" \"wait-on http://127.0.0.1:3000 && electron .\"",
+    "electron:build:win": "npm run electron:compile && npm run build && electron-builder --win nsis",
+    "dist:win": "npm run electron:build:win"
   },
   "dependencies": {
     "@bg0/browser": "0.1.1",
@@ -37,7 +42,6 @@
     "prettier-plugin-tailwindcss": "^0.6.11",
     "react": "19.2.3",
     "react-animated-cursor": "^2.11.2",
-    "react-daisyui": "^5.0.5",
     "react-dom": "19.2.3",
     "react-icons": "^5.5.0",
     "react-masonry-css": "^1.0.16",
@@ -59,21 +63,64 @@
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "autoprefixer": "^10.4.21",
+    "concurrently": "^9.2.1",
     "cross-env": "^7.0.3",
     "dotenv-cli": "^8.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^9",
     "eslint-config-next": "16.0.10",
     "postcss": "^8.5.3",
     "prettier": "^3.0",
     "tailwindcss": "^3.4.17",
-    "typescript": "^5"
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "wait-on": "^8.0.3"
   },
-  "main": "index.js",
   "repository": "https://github.com/q-dat/7Teck-Shop.git",
   "author": "q-dat <quocdatstore79@gmail.com>",
   "license": "MIT",
   "overrides": {
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3"
-  }
+  },
+  "build": {
+    "appId": "vn.7teck.localpage",
+    "productName": "LocalPage",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist-electron/**/*",
+      ".next/**/*",
+      "public/**/*",
+      "node_modules/**/*",
+      "package.json",
+      "next.config.js",
+      "next.config.mjs",
+      "next.config.ts"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "LocalPage-${version}-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LocalPage"
+    }
+  },
+  "packageManager": "yarn@1.22.22"
 }

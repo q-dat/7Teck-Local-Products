@@ -24,6 +24,7 @@ export type CloudinaryProductImage = {
 
 export type ProductRecord = {
   _id: string;
+  fullName: string;
   name: string;
   description: string;
   pin: string;
