@@ -70,6 +70,24 @@
         <pre id="contact-text" class="content-text contact-text"></pre>
       </section>
 
+      <section class="schedule-card" aria-label="Thời gian đăng bài">
+        <div class="schedule-heading">
+          <strong>Thời gian đăng</strong>
+          <span id="schedule-next-label">Mốc tiếp theo: 06:00</span>
+        </div>
+        <div class="schedule-controls">
+          <label class="schedule-field">
+            <span>Giờ bắt đầu</span>
+            <input id="schedule-time" type="time" value="06:00" aria-label="Giờ bắt đầu copy">
+          </label>
+          <label class="schedule-field schedule-interval-field">
+            <span>Tăng (phút)</span>
+            <input id="schedule-interval" type="text" inputmode="numeric" maxlength="2" value="00" aria-label="Số phút tăng mỗi lần copy">
+          </label>
+          <button id="copy-schedule-time" class="button primary schedule-copy-button" type="button">Copy 0600</button>
+        </div>
+      </section>
+
       <p id="queue-status" class="queue-status" aria-live="polite"></p>
 
       <div class="queue-actions">
