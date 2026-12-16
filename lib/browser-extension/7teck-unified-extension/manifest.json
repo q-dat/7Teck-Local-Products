@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "7Teck Tools — Products & Posting",
+  "name": "7Teck",
   "icons": {
     "16": "assets/favicon.png",
     "32": "assets/favicon.png",
@@ -8,7 +8,7 @@
     "128": "assets/favicon.png"
   },
   "version": "1.0.0",
-  "description": "Products và Posting đồng bộ trực tiếp với LocalPage API 7Teck.",
+  "description": "Liên hệ: 0333.133.050",
   "permissions": [
     "downloads",
     "clipboardWrite",

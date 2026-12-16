@@ -40,6 +40,16 @@
     <div class="products-toolbar">
       <label class="toolbar-check"><input id="nfkc-toggle" type="checkbox"> NFKC</label>
       <label class="toolbar-check"><input id="social-tags-toggle" type="checkbox" checked> Social tags</label>
+      <label class="toolbar-select-label">Liên hệ
+        <select id="contact-select" aria-label="Chọn liên hệ mặc định"></select>
+      </label>
+      <label class="toolbar-select-label">Tự copy
+        <select id="copy-mode-select" aria-label="Chọn nội dung tự copy khi tải ảnh">
+          <option value="post">Post</option>
+          <option value="comment">Cmt</option>
+        </select>
+      </label>
+      <button id="open-image-manager" class="button subtle image-manager-trigger" type="button">Ảnh máy</button>
     </div>
     <div class="results-heading">
       <strong>Danh sách sản phẩm</strong>
@@ -63,6 +73,23 @@
     </div>
   </dialog>
 
+  <dialog id="image-manager-dialog" class="image-manager-dialog">
+    <div class="dialog-header">
+      <strong>Ảnh máy · Quản lý _trash</strong>
+      <button id="close-image-manager" class="close-button" type="button" aria-label="Đóng">×</button>
+    </div>
+    <div class="image-manager-actions">
+      <button id="refresh-image-manager" class="button subtle" type="button">Làm mới</button>
+      <button id="move-images-to-trash" class="button subtle" type="button" disabled>Gom ảnh cũ</button>
+      <button id="restore-images" class="button primary" type="button" disabled>Khôi phục</button>
+      <button id="delete-trash-images" class="button danger" type="button" disabled>Xóa vĩnh viễn</button>
+    </div>
+    <div class="image-manager-columns">
+      <section><div class="image-manager-section-title">Ảnh hiện tại <span id="active-image-count">0</span></div><div id="active-image-files" class="image-file-list"></div></section>
+      <section><div class="image-manager-section-title">_trash <span id="trash-image-count">0</span></div><div id="trash-image-files" class="image-file-list"></div></section>
+    </div>
+    <p id="image-manager-status" class="image-manager-status" role="status" aria-live="polite"></p>
+  </dialog>
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
   <script src="../api.js"></script>
   <script src="popup.js"></script>
