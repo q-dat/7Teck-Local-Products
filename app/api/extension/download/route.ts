@@ -59,7 +59,7 @@ export async function GET(): Promise<Response> {
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition":
-          'attachment; filename="local-posting-extension.zip"',
+          'attachment; filename="7teck-extension.zip"',
         "Content-Length": String(zipBuffer.byteLength),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
