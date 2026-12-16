@@ -12,6 +12,13 @@
     <a class="brand-link" href="https://7teck.vn/" target="_blank" rel="noopener noreferrer" aria-label="Mở website 7Teck"><img class="brand-logo" src="assets/favicon.png" alt=""></a>
     <div class="header-actions">
       <button id="open-settings" class="settings-button" type="button" aria-label="Cài đặt API" title="Cài đặt API">API</button>
+      <label class="global-copy-setting" for="global-copy-mode">
+        <span>Tự copy</span>
+        <select id="global-copy-mode" aria-label="Nội dung tự động sao chép cho Products và Posting">
+          <option value="post">Post</option>
+          <option value="comment">Cmt</option>
+        </select>
+      </label>
       <nav class="tabs" aria-label="Chức năng">
         <button class="tab active" type="button" data-page="products" aria-selected="true">Products</button>
         <button class="tab" type="button" data-page="posting" aria-selected="false">Posting</button>

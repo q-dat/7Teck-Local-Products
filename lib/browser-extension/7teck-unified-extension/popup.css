@@ -55,3 +55,40 @@ html, body { background: #f6f8fa; color: #1f2328; }
 .settings-save { background: #1f883d; color: #ffffff; }
 .settings-close { border-color: #d1d9e0; background: #f6f8fa; color: #1f2328; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+
+
+/* Shared automatic copy mode for both extension tabs. */
+.header-actions { gap: 7px; }
+.global-copy-setting { display: inline-flex; align-items: center; gap: 4px; color: #57606a; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.global-copy-setting select { min-width: 58px; min-height: 32px; padding: 4px 6px; border: 1px solid #d1d9e0; border-radius: 5px; background: #f6f8fa; color: #24292f; font: inherit; font-weight: 800; cursor: pointer; }
+.global-copy-setting select:hover { border-color: #0969da; background: #ddf4ff; color: #0550ae; }
+.global-copy-setting select:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
+@media (max-width: 390px) {
+  .shell-header { gap: 5px; padding-inline: 7px; }
+  .header-actions { gap: 4px; }
+  .global-copy-setting { gap: 3px; font-size: 9px; }
+  .global-copy-setting select { min-width: 52px; min-height: 30px; padding-inline: 4px; }
+  .tab, .settings-button { min-height: 30px; padding-inline: 7px; font-size: 10px; }
+}
+
+/* Shell controls: consistent hover contrast across tabs and settings. */
+.tab, .settings-button, .settings-close, .settings-save {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.tab:hover:not(:disabled), .settings-button:hover:not(:disabled), .settings-close:hover:not(:disabled) {
+  border-color: #5685c5;
+  background: #1a2d48;
+  color: #f0f6fc;
+}
+.tab.active:hover:not(:disabled) {
+  border-color: #58a6ff;
+  background: #17365e;
+  color: #ffffff;
+}
+.settings-save:hover:not(:disabled) { border-color: #75adff; background: #3478f6; color: #ffffff; }
+.settings-save:active:not(:disabled) { background: #1d4ed8; color: #ffffff; }
+.tab:focus-visible, .settings-button:focus-visible, .settings-close:focus-visible, .settings-save:focus-visible {
+  outline: 2px solid #78b5ff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) { .tab, .settings-button, .settings-close, .settings-save { transition: none !important; } }

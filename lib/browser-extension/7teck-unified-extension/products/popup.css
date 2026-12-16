@@ -466,3 +466,34 @@ html, body { background: var(--page); color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   .product-card, .product-action { transition: none !important; }
 }
+
+/* Unified button interaction audit: prevent light hover surfaces with light text. */
+.button, .product-action, .close-button {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.button.subtle, .clear-search, .close-button {
+  border-color: #344b68;
+  background: #17263b;
+  color: #eaf2ff;
+}
+.button.subtle:hover:not(:disabled), .clear-search:hover:not(:disabled), .close-button:hover:not(:disabled) {
+  border-color: #5b91d2;
+  background: #203b5d;
+  color: #ffffff;
+}
+.button.subtle:active:not(:disabled), .clear-search:active:not(:disabled), .close-button:active:not(:disabled) {
+  border-color: #79b4f8;
+  background: #142b47;
+  color: #ffffff;
+}
+.button.primary:hover:not(:disabled) { border-color: #75adff; background: #3478f6; color: #ffffff; }
+.button.primary:active:not(:disabled) { background: #1d4ed8; color: #ffffff; }
+.product-action:hover:not(:disabled) { border-color: #75adff; background: #203b5d; color: #ffffff; }
+.product-action.copy-comment:hover:not(:disabled) { border-color: #d6a84e; background: #59431f; color: #fff1c9; }
+.product-action.post-copy-action:hover:not(:disabled) { border-color: #55b8a8; background: #1b625a; color: #e0fff8; }
+.product-action.download-action:hover:not(:disabled),
+.product-action.copy-image:hover:not(:disabled),
+.product-action.post-action:hover:not(:disabled) { border-color: #75adff; background: #245eaf; color: #ffffff; }
+button:focus-visible { outline: 2px solid #78b5ff; outline-offset: 2px; }
+button:disabled, button:disabled:hover { border-color: #2a3c55; background: #172235; color: #8292a6; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .button, .product-action, .close-button { transition: none !important; } }
