@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>7Teck Tools</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="shell-header">
+    <a class="brand-link" href="https://7teck.vn/" target="_blank" rel="noopener noreferrer" aria-label="Mở website 7Teck"><img class="brand-logo" src="assets/favicon.png" alt=""><strong class="brand-name">7Teck Tools</strong></a>
+    <div class="header-actions">
+      <button id="open-settings" class="settings-button" type="button" aria-label="Cài đặt API" title="Cài đặt API">API</button>
+      <nav class="tabs" aria-label="Chức năng">
+        <button class="tab active" type="button" data-page="products" aria-selected="true">Products</button>
+        <button class="tab" type="button" data-page="posting" aria-selected="false">Posting</button>
+      </nav>
+    </div>
+  </header>
+  <dialog id="settings-dialog" class="settings-dialog">
+    <form id="settings-form" method="dialog">
+      <div class="settings-heading">
+        <strong>Kết nối LocalPage API</strong>
+        <button id="close-settings" class="settings-close" type="button" aria-label="Đóng">×</button>
+      </div>
+      <label for="api-base-url">API Base URL</label>
+      <input id="api-base-url" type="url" required autocomplete="url" spellcheck="false">
+      <p class="settings-hint">Nhập origin + /api/local-products. Khi đổi domain, Chrome sẽ yêu cầu cấp quyền truy cập.</p>
+      <p id="settings-status" role="status" aria-live="polite"></p>
+      <button id="save-settings" class="settings-save" type="submit">Lưu kết nối</button>
+    </form>
+  </dialog>
+  <main class="shell-content">
+    <iframe id="products-frame" class="panel-frame" src="products/popup.html" title="Products"></iframe>
+    <iframe id="posting-frame" class="panel-frame hidden" src="posting/popup.html" title="Posting"></iframe>
+  </main>
+  <script src="api.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

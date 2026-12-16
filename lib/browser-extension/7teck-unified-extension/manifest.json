@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "7Teck Tools — Products & Posting",
+  "icons": {
+    "16": "assets/favicon.png",
+    "32": "assets/favicon.png",
+    "48": "assets/favicon.png",
+    "128": "assets/favicon.png"
+  },
+  "version": "1.0.0",
+  "description": "Products và Posting đồng bộ trực tiếp với LocalPage API 7Teck.",
+  "permissions": [
+    "downloads",
+    "clipboardWrite",
+    "storage",
+    "unlimitedStorage",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://desktop-77r68ll.tailbded03.ts.net/*",
+    "https://res.cloudinary.com/*",
+    "https://*.cloudinary.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Mở 7Teck Tools",
+    "default_icon": "assets/favicon.png"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "minimum_chrome_version": "114"
+}

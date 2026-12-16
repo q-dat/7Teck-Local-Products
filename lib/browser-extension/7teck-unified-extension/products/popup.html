@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light">
   <title>Product Gallery</title>
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -17,20 +17,30 @@
       <button id="refresh" class="button subtle" type="button">Đồng bộ</button>
     </header>
 
-    <label class="search-box" for="search-input">
-      <span class="search-label">Tìm sản phẩm</span>
-      <input
-        id="search-input"
-        type="search"
-        autocomplete="off"
-        placeholder="Tên, giá, mô tả, ghi chú..."
-        aria-label="Tìm kiếm sản phẩm"
-      >
-      <button id="clear-search" class="clear-search hidden" type="button" aria-label="Xóa tìm kiếm">×</button>
-    </label>
-
+    <div class="search-filter-row">
+      <label class="search-box" for="search-input">
+        <input
+          id="search-input"
+          type="search"
+          autocomplete="off"
+          placeholder="Tìm sản phẩm..."
+          aria-label="Tìm kiếm sản phẩm"
+        >
+        <button id="clear-search" class="clear-search hidden" type="button" aria-label="Xóa tìm kiếm">×</button>
+      </label>
+      <select id="content-type-filter" aria-label="Loại dữ liệu">
+        <option value="technology">Sản phẩm</option>
+        <option value="realEstate">Bất động sản</option>
+        <option value="rental">CHDV / Phòng trọ</option>
+        <option value="propertyRental">Nhà nguyên căn / Mặt bằng</option>
+      </select>
+    </div>
     <nav id="category-tabs" class="category-tabs" aria-label="Danh mục sản phẩm"></nav>
 
+    <div class="products-toolbar">
+      <label class="toolbar-check"><input id="nfkc-toggle" type="checkbox"> NFKC</label>
+      <label class="toolbar-check"><input id="social-tags-toggle" type="checkbox" checked> Social tags</label>
+    </div>
     <div class="results-heading">
       <strong>Danh sách sản phẩm</strong>
       <span id="result-count" class="muted">0 sản phẩm</span>
@@ -53,7 +63,8 @@
     </div>
   </dialog>
 
-  <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+  <script src="../api.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

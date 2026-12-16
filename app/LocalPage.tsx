@@ -961,21 +961,13 @@ type BrowserExtensionCatalogItem = {
 
 const BROWSER_EXTENSION_CATALOG: readonly BrowserExtensionCatalogItem[] = [
   {
-    id: "local-posting",
-    name: "Local Posting Queue",
-    description: "Quản lý hàng đợi đăng bài trong Chrome Side Panel.",
-    platform: "Chrome Extension",
-    downloadUrl: "/api/extension/local-posting",
-    fileName: "local-posting-extension.zip",
-  },
-  {
-    id: "product-gallery",
-    name: "Local Product Gallery",
+    id: "7teck-unified-extension",
+    name: "7Teck Unified Extension",
     description:
-      "Duyệt ảnh Technology theo danh mục, xem Cmt đầy đủ và copy ảnh đại diện hoặc Cmt.",
+      "Bộ công cụ Chrome Extension hợp nhất cho quản lý sản phẩm và đăng bài.",
     platform: "Chrome Extension",
-    downloadUrl: "/api/extension/product-gallery",
-    fileName: "product-gallery-extension.zip",
+    downloadUrl: "/api/extension/download",
+    fileName: "7teck-unified-extension.zip",
   },
 ];
 
@@ -10901,11 +10893,11 @@ export default function LocalPage({
         }
       }
     })().finally(() => {
-        if (!cancelled) {
-          setIsSettingsReady(true);
-          setPageLoadingText("");
-        }
-      });
+      if (!cancelled) {
+        setIsSettingsReady(true);
+        setPageLoadingText("");
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -12697,7 +12689,7 @@ export default function LocalPage({
       if (closingModal === "productQuestion") {
         setQuestionProduct(null);
         setQuestionInput("");
-          }
+      }
 
       if (closingModal === "contact") {
         resetContactEditor();
@@ -20467,11 +20459,10 @@ export default function LocalPage({
                   title={isCursorEnabled ? "Tắt hiệu ứng con trỏ" : "Bật hiệu ứng con trỏ"}
                   aria-label={isCursorEnabled ? "Tắt Cursor" : "Bật Cursor"}
                   aria-pressed={isCursorEnabled}
-                  className={`${headerActionButtonBaseClassName} ${
-                    isCursorEnabled
+                  className={`${headerActionButtonBaseClassName} ${isCursorEnabled
                       ? headerActiveButtonClassName
                       : headerNeutralButtonClassName
-                  }`}
+                    }`}
                   onClick={() => {
                     const nextEnabled = !isCursorEnabled;
                     setIsCursorEnabled(nextEnabled);
@@ -20547,11 +20538,10 @@ export default function LocalPage({
                   }
                   aria-pressed={dataStorageMode === "desktop"}
                   disabled={isDataSourceSwitching || !isSettingsReady}
-                  className={`${headerActionButtonBaseClassName} ${
-                    dataStorageMode === "desktop"
+                  className={`${headerActionButtonBaseClassName} ${dataStorageMode === "desktop"
                       ? headerActiveButtonClassName
                       : headerNeutralButtonClassName
-                  } disabled:cursor-wait disabled:opacity-50`}
+                    } disabled:cursor-wait disabled:opacity-50`}
                   onClick={() => {
                     void handleToggleDataStorageMode();
                   }}

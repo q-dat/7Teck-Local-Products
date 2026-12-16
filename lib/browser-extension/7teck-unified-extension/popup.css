@@ -1,0 +1,57 @@
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #07121d; color: #f3f8fc; font: 12px/1.4 Inter, ui-sans-serif, system-ui, sans-serif; }
+.shell-header { display: flex; height: 48px; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #294459; background: #0d1d2b; }
+.shell-header > strong { font-size: 14px; font-weight: 850; white-space: nowrap; }
+.header-actions, .tabs { display: flex; align-items: center; gap: 5px; }
+.tab, .settings-button { min-height: 30px; padding: 5px 11px; border: 1px solid #294459; border-radius: 5px; background: #142b3e; color: #d9eaf5; font: inherit; font-weight: 800; cursor: pointer; }
+.tab.active { border-color: #20c997; background: #10372f; color: #c8ffed; }
+.settings-button { padding-inline: 9px; color: #8fe3ff; }
+.shell-content { width: 100%; height: calc(100% - 48px); overflow: hidden; }
+.panel-frame { display: block; width: 100%; height: 100%; border: 0; background: #07121d; }
+.hidden { display: none !important; }
+.settings-dialog { width: min(420px, calc(100% - 24px)); padding: 0; border: 1px solid #376078; border-radius: 9px; background: #0d1d2b; color: #f3f8fc; box-shadow: 0 18px 60px #000b; }
+.settings-dialog::backdrop { background: #020810c9; }
+.settings-dialog form { display: grid; gap: 9px; padding: 14px; }
+.settings-heading { display: flex; align-items: center; justify-content: space-between; }
+.settings-heading strong { font-size: 13px; }
+.settings-close { width: 26px; height: 26px; border: 1px solid #294459; border-radius: 5px; background: #12283a; color: white; font-size: 17px; }
+.settings-dialog label { color: #b8ccda; font-size: 10px; font-weight: 800; }
+.settings-dialog input { width: 100%; min-height: 34px; padding: 7px 9px; border: 1px solid #376078; border-radius: 5px; outline: none; background: #07121d; color: white; font: inherit; }
+.settings-hint, #settings-status { margin: 0; color: #a9bfd0; font-size: 10px; }
+#settings-status[data-type="error"] { color: #ff9ea8; }
+#settings-status[data-type="success"] { color: #76e4bd; }
+.settings-save { min-height: 34px; border: 0; border-radius: 5px; background: #20c997; color: #04251d; font: inherit; font-weight: 900; }
+
+.settings-dialog form { gap: 12px; padding: 16px; }
+.settings-heading strong { font-size: 16px; }
+.settings-dialog label, .settings-hint, #settings-status { font-size: 12px; }
+.settings-dialog input, .settings-save { min-height: 40px; font-size: 13px; }
+
+.shell-header { height: 54px; padding-inline: 12px; }
+.shell-header > strong { font-size: 16px; }
+.tab, .settings-button { min-height: 34px; padding: 6px 12px; font-size: 12px; }
+.shell-content { height: calc(100% - 54px); }
+.settings-close { width: 32px; height: 32px; font-size: 20px; }
+
+/* Bright GitHub-inspired shell. */
+:root { color-scheme: light; }
+html, body { background: #f6f8fa; color: #1f2328; }
+.shell-header { background: #ffffff; border-bottom: 1px solid #d1d9e0; box-shadow: 0 1px 2px rgba(31,35,40,.04); }
+.brand-link { display: inline-flex; min-width: 0; align-items: center; text-decoration: none; }
+.brand-logo { display: block; width: 30px; height: 30px; flex: 0 0 30px; object-fit: contain; }
+.brand-name { color: #1f2328; font-size: 15px; font-weight: 800; letter-spacing: -.25px; white-space: nowrap; }
+.brand-link { gap: 8px; }
+.tab, .settings-button { border-color: #d1d9e0; background: #f6f8fa; color: #24292f; transition: background .14s ease, border-color .14s ease, color .14s ease; }
+.tab:hover, .settings-button:hover { background: #eef2f6; border-color: #afb8c1; }
+.tab.active { border-color: #0969da; background: #ddf4ff; color: #0550ae; }
+.settings-button { color: #0550ae; }
+.panel-frame { background: #f6f8fa; }
+.settings-dialog { border-color: #d1d9e0; background: #ffffff; color: #1f2328; box-shadow: 0 16px 48px rgba(31,35,40,.18); }
+.settings-dialog::backdrop { background: rgba(31,35,40,.32); }
+.settings-dialog label { color: #57606a; }
+.settings-dialog input { border-color: #d1d9e0; background: #ffffff; color: #1f2328; }
+.settings-dialog input:focus { border-color: #0969da; outline: 2px solid rgba(9,105,218,.18); }
+.settings-hint, #settings-status { color: #57606a; }
+.settings-save { background: #1f883d; color: #ffffff; }
+.settings-close { border-color: #d1d9e0; background: #f6f8fa; color: #1f2328; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }

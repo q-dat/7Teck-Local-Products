@@ -10,7 +10,7 @@ const SOURCE_DIRECTORY = path.join(
   process.cwd(),
   "lib",
   "browser-extension",
-  "local-posting",
+  "7teck-unified-extension",
 );
 
 async function createExtensionZip(): Promise<Buffer> {
