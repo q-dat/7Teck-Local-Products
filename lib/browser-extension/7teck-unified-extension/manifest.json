@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "7Teck",
+  "name": "7Teck-Extension",
   "icons": {
     "16": "assets/favicon.png",
     "32": "assets/favicon.png",
@@ -8,7 +8,7 @@
     "128": "assets/favicon.png"
   },
   "version": "1.0.0",
-  "description": "Liên hệ: 0333.133.050",
+  "description": "",
   "permissions": [
     "downloads",
     "clipboardWrite",

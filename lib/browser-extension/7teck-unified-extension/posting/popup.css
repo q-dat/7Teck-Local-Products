@@ -262,3 +262,30 @@ html, body { background: var(--page); color: var(--text); }
 .text-button, .back-button { color: #83b9ff; }
 .image-file-list { border-color: var(--border); background: #0d1726; }
 .image-file-size { color: var(--muted); }
+
+/* Keep top action button text readable in every interaction state. */
+.top-actions .button.subtle {
+  border-color: #344b68;
+  background: #17263b;
+  color: #eaf2ff;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.top-actions .button.subtle:hover {
+  border-color: #4f83c7;
+  background: #203b5d;
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.12);
+}
+.top-actions .button.subtle:active {
+  border-color: #6aa3ed;
+  background: #142b47;
+  color: #ffffff;
+  box-shadow: none;
+}
+.top-actions .button.subtle:focus-visible {
+  outline: 2px solid #78b5ff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-actions .button.subtle { transition: none; }
+}
