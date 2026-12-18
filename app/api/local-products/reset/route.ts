@@ -1,6 +1,6 @@
-import { destroyCloudinaryImages } from "@/lib/cloudinary";
+import { deleteUnusedMediaAssets } from "@/lib/media-storage";
 import { apiError, jsonNoStore } from "@/lib/http";
-import { getProductPublicIds } from "@/lib/products";
+import { getProductAssetIds } from "@/lib/products";
 import { runWithSyncChange } from "@/lib/sync";
 import AppStateModel from "@/models/AppState";
 import ProductModel from "@/models/Product";
@@ -37,7 +37,7 @@ export async function DELETE() {
         return currentProducts;
       },
     );
-    const cleanup = await destroyCloudinaryImages(products.flatMap(getProductPublicIds));
+    const cleanup = await deleteUnusedMediaAssets(products.flatMap(getProductAssetIds));
     return jsonNoStore({ ok: true, cleanup, syncVersion });
   } catch (error) {
     return apiError(error);

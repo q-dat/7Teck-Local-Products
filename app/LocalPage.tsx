@@ -81,6 +81,7 @@ const ProductPosterManagerModal = lazy(
 
 type ProductImage = {
   id: string;
+  assetId: string;
   name: string;
   dataUrl: string;
   size: number;
@@ -2379,7 +2380,9 @@ const apiRequest = async <T,>(path: string, init?: RequestInit): Promise<T> => {
       signal: controller.signal,
       cache: "no-store",
       headers: {
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(init?.body && !(init.body instanceof FormData)
+          ? { "Content-Type": "application/json" }
+          : {}),
         ...init?.headers,
       },
     });
@@ -2938,26 +2941,24 @@ const clearBootstrapCache = async (): Promise<void> => {
   await clearImageCaches().catch(() => undefined);
 };
 
-type CloudinaryCleanupPayload = {
-  deleted: Array<{ publicId: string; result: string }>;
-  failed: Array<{ publicId: string; message: string }>;
+type MediaCleanupPayload = {
+  deleted: string[];
+  skipped: string[];
+  failed: Array<{ assetId: string; message: string }>;
 };
 
 type ProductMutationPayload = SyncMutationPayload & {
-  cleanup?: CloudinaryCleanupPayload;
+  cleanup?: MediaCleanupPayload;
   product?: unknown;
 };
 
 type ReplaceProductsPayload = SyncMutationPayload & {
   products?: unknown;
   legacyIdMap?: unknown;
-  cleanup?: CloudinaryCleanupPayload;
+  cleanup?: MediaCleanupPayload;
 };
 
-const emptyCloudinaryCleanup = (): CloudinaryCleanupPayload => ({
-  deleted: [],
-  failed: [],
-});
+const emptyMediaCleanup = (): MediaCleanupPayload => ({ deleted: [], skipped: [], failed: [] });
 
 const imageBlobRequests = new Map<string, Promise<Blob>>();
 const imageClipboardPngRequests = new Map<string, Promise<Blob>>();
@@ -3044,7 +3045,7 @@ const clearImageBlobMemoryCache = (): void => {
 };
 
 const createImageBlobCacheKey = (image: ProductImage): string => {
-  const identity = image.publicId.trim() || `draft-${image.id}`;
+  const identity = image.assetId.trim() || `draft-${image.id}`;
   const revision = image.version > 0 ? String(image.version) : image.dataUrl;
   return `${identity}::${revision}`;
 };
@@ -3055,9 +3056,8 @@ const createImageClipboardPngCacheKey = (image: ProductImage): string => {
 
 const isUploadedProductImage = (image: ProductImage): boolean => {
   return Boolean(
-    image.publicId.trim() &&
-    image.dataUrl.trim() &&
-    !image.dataUrl.startsWith("blob:"),
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(image.assetId) &&
+    image.dataUrl === `/api/local-products/media/${image.assetId}`,
   );
 };
 
@@ -3077,6 +3077,7 @@ const createLocalDraftImage = (file: File): ProductImage => {
     size: file.size,
     type: file.type || "image/jpeg",
     createdAt: now,
+    assetId: "",
     publicId: "",
     version: 0,
   };
@@ -3171,6 +3172,7 @@ const readImageBlobCacheForImage = async (
       const request = store.openCursor();
       const normalizedSourceUrl = image.dataUrl.trim();
       const publicId = image.publicId.trim();
+      const assetId = image.assetId.trim();
 
       request.onsuccess = () => {
         const cursor = request.result;
@@ -3187,8 +3189,8 @@ const readImageBlobCacheForImage = async (
         );
         const matchesLegacyKey = Boolean(
           cacheKey === normalizedSourceUrl ||
-          (publicId &&
-            (cacheKey === publicId || cacheKey.startsWith(`${publicId}::`))),
+          (publicId && (cacheKey === publicId || cacheKey.startsWith(`${publicId}::`))) ||
+          (assetId && (cacheKey === assetId || cacheKey.startsWith(`${assetId}::`))),
         );
 
         if (record?.blob.size && (matchesSource || matchesLegacyKey)) {
@@ -3459,7 +3461,7 @@ const getSyncChanges = async (
 
 const saveProductToDb = async (
   product: LocalProduct,
-): Promise<CloudinaryCleanupPayload> => {
+): Promise<MediaCleanupPayload> => {
   const payload = await apiRequest<ProductMutationPayload>(
     `/products/${encodeURIComponent(product._id)}`,
     {
@@ -3469,7 +3471,7 @@ const saveProductToDb = async (
   );
 
   publishLocalSyncVersion(payload.syncVersion);
-  return payload.cleanup ?? emptyCloudinaryCleanup();
+  return payload.cleanup ?? emptyMediaCleanup();
 };
 
 const createProductInDb = async (
@@ -3492,14 +3494,14 @@ const createProductInDb = async (
 
 const deleteProductFromDb = async (
   id: string,
-): Promise<CloudinaryCleanupPayload> => {
+): Promise<MediaCleanupPayload> => {
   const payload = await apiRequest<ProductMutationPayload>(
     `/products/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   );
 
   publishLocalSyncVersion(payload.syncVersion);
-  return payload.cleanup ?? emptyCloudinaryCleanup();
+  return payload.cleanup ?? emptyMediaCleanup();
 };
 
 const replaceAllProductsInDb = async (
@@ -4291,103 +4293,46 @@ const buildProductsCsvContent = (
     .join("\n")}`;
 };
 
-type CloudinarySignaturePayload = {
-  cloudName: string;
-  apiKey: string;
-  timestamp: number;
-  folder: string;
-  overwrite: boolean;
-  uniqueFilename: boolean;
-  useFilename: boolean;
-  signature: string;
+type MediaUploadPayload = { image: ProductImage };
+
+const deleteUnattachedMediaAssets = async (assetIds: string[]): Promise<void> => {
+  if (!assetIds.length) return;
+  await apiRequest("/media", { method: "DELETE", body: JSON.stringify({ assetIds }) });
 };
 
-type CloudinaryUploadPayload = {
-  public_id: string;
-  secure_url: string;
-  version: number;
-  format: string;
-};
-
-const deleteUnattachedCloudinaryImages = async (publicIds: string[]): Promise<void> => {
-  if (publicIds.length === 0) return;
-  await apiRequest("/cloudinary/delete", {
-    method: "DELETE",
-    body: JSON.stringify({ publicIds }),
-  });
-};
-
-const uploadOriginalImageToCloudinary = async (
-  file: File,
-  sourceImage?: ProductImage,
-): Promise<ProductImage> => {
-  const maxBytes = Number(process.env.NEXT_PUBLIC_MAX_IMAGE_BYTES || 0);
+const uploadImageToLocalServer = async (file: File, sourceImage?: ProductImage): Promise<ProductImage> => {
+  const maxBytes = Number(process.env.NEXT_PUBLIC_MAX_IMAGE_BYTES || 20 * 1024 * 1024);
   if (Number.isFinite(maxBytes) && maxBytes > 0 && file.size > maxBytes) {
     throw new Error(`Ảnh ${file.name} vượt giới hạn ${formatFileSize(maxBytes)}`);
   }
-
-  const signature = await apiRequest<CloudinarySignaturePayload>(
-    "/cloudinary/sign",
-    { method: "POST" },
-  );
   const formData = new FormData();
   formData.append("file", file, file.name);
-  formData.append("api_key", signature.apiKey);
-  formData.append("timestamp", String(signature.timestamp));
-  formData.append("folder", signature.folder);
-  formData.append("overwrite", String(signature.overwrite));
-  formData.append("unique_filename", String(signature.uniqueFilename));
-  formData.append("use_filename", String(signature.useFilename));
-  formData.append("signature", signature.signature);
-
-  const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`,
-    { method: "POST", body: formData },
-  );
-  const result = (await response.json()) as CloudinaryUploadPayload & { error?: { message?: string } };
-
-  if (!response.ok || !result.secure_url || !result.public_id) {
-    throw new Error(result.error?.message || `Không thể upload ảnh ${file.name}`);
-  }
-
+  const payload = await apiRequest<MediaUploadPayload>("/media", { method: "POST", body: formData });
+  const uploaded = payload.image;
   return {
-    id: sourceImage?.id || crypto.randomUUID(),
-    name: sourceImage?.name || file.name,
-    dataUrl: result.secure_url,
-    size: file.size,
-    type: file.type || `image/${result.format}`,
-    createdAt: sourceImage?.createdAt || new Date().toISOString(),
-    publicId: result.public_id,
-    version: result.version,
+    ...uploaded, id: sourceImage?.id || uploaded.id, assetId: uploaded.assetId,
+    name: sourceImage?.name || uploaded.name,
+    createdAt: sourceImage?.createdAt || uploaded.createdAt, publicId: "",
   };
 };
 
 const normalizeImages = (value: unknown): ProductImage[] => {
   if (!Array.isArray(value)) return [];
-
   return value.reduce<ProductImage[]>((images, item) => {
     if (typeof item !== "object" || item === null) return images;
     const record = item as Record<string, unknown>;
-
-    if (
-      typeof record.id !== "string" ||
-      typeof record.name !== "string" ||
-      typeof record.dataUrl !== "string" ||
-      typeof record.size !== "number" ||
-      typeof record.type !== "string" ||
-      typeof record.createdAt !== "string"
-    ) {
-      return images;
-    }
-
+    if (typeof record.id !== "string" || typeof record.name !== "string" ||
+      typeof record.dataUrl !== "string" || typeof record.size !== "number" ||
+      typeof record.type !== "string" || typeof record.createdAt !== "string") return images;
+    const assetId = typeof record.assetId === "string" ? record.assetId : "";
+    const isLocalAsset = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(assetId) &&
+      record.dataUrl === `/api/local-products/media/${assetId}`;
+    const isImportBlob = /^(?:data:|blob:)/iu.test(record.dataUrl);
+    if (!isLocalAsset && !isImportBlob) return images;
     images.push({
-      id: record.id,
-      name: record.name,
-      dataUrl: record.dataUrl,
-      size: record.size,
-      type: record.type,
-      createdAt: record.createdAt,
-      publicId: typeof record.publicId === "string" ? record.publicId : "",
+      id: record.id, assetId: isLocalAsset ? assetId : "", name: record.name,
+      dataUrl: record.dataUrl, size: record.size, type: record.type,
+      createdAt: record.createdAt, publicId: "",
       version: typeof record.version === "number" ? record.version : 0,
     });
     return images;
@@ -4433,25 +4378,22 @@ const normalizeProductFields = (
     internalImages: normalizeImages(record.internalImages),
     posters: Array.isArray(record.posters)
       ? record.posters.flatMap((poster): ProductPosterRecord[] => {
-        if (typeof poster !== "object" || poster === null) return [];
-        const item = poster as Record<string, unknown>;
-        if (
-          typeof item.id !== "string" ||
-          typeof item.fileName !== "string" ||
-          typeof item.posterName !== "string" ||
-          typeof item.url !== "string" ||
-          typeof item.publicId !== "string"
-        ) return [];
-        return [{
-          id: item.id,
-          fileName: item.fileName,
-          posterName: item.posterName,
-          url: item.url,
-          publicId: item.publicId,
-          version: typeof item.version === "number" ? item.version : 0,
-          createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
-        }];
-      })
+          if (typeof poster !== "object" || poster === null) return [];
+          const item = poster as Record<string, unknown>;
+          if (typeof item.id !== "string" || typeof item.fileName !== "string" ||
+            typeof item.posterName !== "string" || typeof item.url !== "string") return [];
+          const assetId = typeof item.assetId === "string" ? item.assetId : "";
+          const isLocalAsset = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(assetId) &&
+            item.url === `/api/local-products/media/${assetId}`;
+          const isImportBlob = /^(?:data:|blob:)/iu.test(item.url);
+          if (!isLocalAsset && !isImportBlob) return [];
+          return [{
+            id: item.id, assetId: isLocalAsset ? assetId : "", fileName: item.fileName,
+            posterName: item.posterName, url: item.url, publicId: "",
+            version: typeof item.version === "number" ? item.version : 0,
+            createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
+          }];
+        })
       : [],
     isDone,
     doneAt: typeof record.doneAt === "string" ? record.doneAt : "",
@@ -4971,30 +4913,11 @@ const normalizeImageExtension = (image: Pick<ProductImage, "type" | "name">): st
   return fromName || "img";
 };
 
-const createCloudinaryThumbnailUrl = (
-  sourceUrl: string,
-  requestedWidth = 640,
-): string => {
-  try {
-    const url = new URL(sourceUrl);
-    const uploadPathMarker = "/image/upload/";
-
-    if (
-      url.hostname !== "res.cloudinary.com" ||
-      !url.pathname.includes(uploadPathMarker)
-    ) {
-      return sourceUrl;
-    }
-
-    const width = Math.min(1920, Math.max(64, Math.round(requestedWidth)));
-    url.pathname = url.pathname.replace(
-      uploadPathMarker,
-      `${uploadPathMarker}f_auto,q_auto:good,c_limit,w_${width},dpr_auto/`,
-    );
-    return url.toString();
-  } catch {
-    return sourceUrl;
-  }
+const createMediaImageUrl = (sourceUrl: string, requestedWidth = 640): string => {
+  const match = sourceUrl.match(/^(\/api\/local-products\/media\/[0-9a-f-]{36})(?:\?.*)?$/iu);
+  if (!match) return sourceUrl;
+  const width = Math.min(1920, Math.max(64, Math.round(requestedWidth)));
+  return `${match[1]}?w=${width}`;
 };
 
 const SYSTEM_IMAGE_INDEX_WIDTH = 4;
@@ -5059,7 +4982,7 @@ const fetchImageBlob = async (sourceUrl: string): Promise<Blob> => {
   }
 
   if (blob.type && !blob.type.startsWith("image/")) {
-    throw new Error("Nguồn Cloudinary không trả về tệp ảnh hợp lệ");
+    throw new Error("Nguồn Image Server không trả về tệp ảnh hợp lệ");
   }
 
   return blob;
@@ -5290,13 +5213,13 @@ const imageBlobToPngBlob = async (
 
       candidate.onload = () => resolve(candidate);
       candidate.onerror = () =>
-        reject(new Error("Trình duyệt không thể giải mã ảnh Cloudinary"));
+        reject(new Error("Trình duyệt không thể giải mã ảnh Image Server"));
       candidate.decoding = "async";
       candidate.src = objectUrl;
     });
 
     if (image.naturalWidth === 0 || image.naturalHeight === 0) {
-      throw new Error("Ảnh Cloudinary không có kích thước hợp lệ");
+      throw new Error("Ảnh Image Server không có kích thước hợp lệ");
     }
 
     const canvas = targetDocument.createElement("canvas");
@@ -5309,7 +5232,7 @@ const imageBlobToPngBlob = async (
       throw new Error("Không thể xử lý ảnh để copy");
     }
 
-    // Ảnh được vẽ từ Blob nội bộ nên canvas không bị khóa CORS dù nguồn là Cloudinary.
+    // Ảnh được vẽ từ Blob nội bộ nên canvas không bị khóa CORS dù nguồn là Image Server.
     context.drawImage(image, 0, 0);
 
     return await new Promise<Blob>((resolve, reject) => {
@@ -5611,7 +5534,7 @@ const copyImageToClipboard = async (image: ProductImage): Promise<void> => {
   if (clipboard?.write && ClipboardItemClass) {
     try {
       // Gọi write ngay trong thao tác bấm và truyền Promise để Safari/iPhone
-      // không làm mất user activation trong lúc đang tải ảnh Cloudinary.
+      // không làm mất user activation trong lúc đang tải ảnh Image Server.
       await clipboard.write([
         new ClipboardItemClass({
           "image/png": pngBlobPromise,
@@ -5789,9 +5712,9 @@ const parseJsonTextToPayload = (text: string): ParsedImportPayload | null => {
   return parseImportPayload(parsed);
 };
 
-const migrateBackupImageToCloudinary = async (image: ProductImage): Promise<ProductImage> => {
-  if (image.publicId && !image.dataUrl.startsWith("data:")) return image;
-
+const migrateBackupImageToLocalServer = async (image: ProductImage): Promise<ProductImage | null> => {
+  if (image.assetId && image.dataUrl === `/api/local-products/media/${image.assetId}`) return image;
+  if (!/^(?:data:|blob:)/iu.test(image.dataUrl)) return null;
   const response = await fetch(image.dataUrl);
   if (!response.ok) throw new Error(`Không thể đọc ảnh backup ${image.name}`);
   const blob = await response.blob();
@@ -5799,40 +5722,50 @@ const migrateBackupImageToCloudinary = async (image: ProductImage): Promise<Prod
     type: image.type || blob.type || "application/octet-stream",
     lastModified: Date.parse(image.createdAt) || Date.now(),
   });
-  const uploaded = await uploadOriginalImageToCloudinary(file);
-
+  const uploaded = await uploadImageToLocalServer(file);
   return { ...uploaded, id: image.id, name: image.name || uploaded.name, createdAt: image.createdAt };
 };
 
-const migrateBackupProductsToCloudinary = async (
-  products: ProductImportRecord[],
-): Promise<ProductImportRecord[]> => {
-  const newlyUploadedPublicIds: string[] = [];
-
+const migrateBackupProductsToLocalServer = async (products: ProductImportRecord[]): Promise<ProductImportRecord[]> => {
+  const newlyUploadedAssetIds: string[] = [];
   try {
     const migrated: ProductImportRecord[] = [];
     for (const product of products) {
       const migrateImages = async (images: ProductImage[]) => {
         const result: ProductImage[] = [];
         for (const image of images) {
-          const migratedImage = await migrateBackupImageToCloudinary(image);
-          if (migratedImage.publicId !== image.publicId) {
-            newlyUploadedPublicIds.push(migratedImage.publicId);
-          }
-          result.push(migratedImage);
+          const nextImage = await migrateBackupImageToLocalServer(image);
+          if (!nextImage) continue;
+          if (nextImage.assetId !== image.assetId) newlyUploadedAssetIds.push(nextImage.assetId);
+          result.push(nextImage);
         }
         return result;
       };
-
+      const posters: ProductPosterRecord[] = [];
+      for (const poster of product.posters) {
+        if (poster.assetId && poster.url === `/api/local-products/media/${poster.assetId}`) {
+          posters.push(poster);
+          continue;
+        }
+        if (!/^(?:data:|blob:)/iu.test(poster.url)) continue;
+        const response = await fetch(poster.url);
+        if (!response.ok) throw new Error(`Không thể đọc Poster backup ${poster.fileName}`);
+        const blob = await response.blob();
+        const file = new File([blob], poster.fileName || `poster-${poster.id}.png`, {
+          type: blob.type || "image/png", lastModified: Date.parse(poster.createdAt) || Date.now(),
+        });
+        const uploaded = await uploadImageToLocalServer(file);
+        newlyUploadedAssetIds.push(uploaded.assetId);
+        posters.push({ ...poster, assetId: uploaded.assetId, url: uploaded.dataUrl, publicId: "" });
+      }
       migrated.push({
-        ...product,
-        images: await migrateImages(product.images),
-        internalImages: await migrateImages(product.internalImages),
+        ...product, images: await migrateImages(product.images),
+        internalImages: await migrateImages(product.internalImages), posters,
       });
     }
     return migrated;
   } catch (error) {
-    await deleteUnattachedCloudinaryImages(newlyUploadedPublicIds).catch(() => undefined);
+    await deleteUnattachedMediaAssets(newlyUploadedAssetIds).catch(() => undefined);
     throw error;
   }
 };
@@ -5862,8 +5795,8 @@ const restorePayloadToLocal = async (
   const importedScheduleAssignments = payload.scheduleAssignments ?? {};
   const importedPostedRecords = payload.postedRecords ?? [];
 
-  const cloudProducts = await migrateBackupProductsToCloudinary(payload.products);
-  const imported = await replaceAllProductsInDb(cloudProducts);
+  const localProducts = await migrateBackupProductsToLocalServer(payload.products);
+  const imported = await replaceAllProductsInDb(localProducts);
   const migratedReferences = remapLegacyProductReferences(
     imported.legacyIdMap,
     importedScheduleAssignments,
@@ -7413,7 +7346,7 @@ export default function LocalPage({
 }: LocalPageProps) {
   const scopedContentType: LocalPageScope = scope;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const persistedDraftPublicIdsRef = useRef<Set<string>>(new Set<string>());
+  const persistedDraftAssetIdsRef = useRef<Set<string>>(new Set<string>());
   const productsRef = useRef<LocalProduct[]>([]);
   const legacyProductIdMapRef = useRef<Record<string, string>>({});
   const legacyIdentitySyncInFlightRef = useRef<boolean>(false);
@@ -10575,7 +10508,7 @@ export default function LocalPage({
   const createCurrentBootstrapPayload = useCallback((): BootstrapPayload => {
     return {
       // Object URL chỉ sống trong phiên hiện tại. Ảnh chờ upload nằm ở IndexedDB
-      // riêng nên snapshot khởi động chỉ lưu metadata Cloudinary, không nhét Blob
+      // riêng nên snapshot khởi động chỉ lưu metadata Image Server, không nhét Blob
       // hay blob: URL vào JSON/localStorage.
       products: products.map(toPersistedProduct),
       settings,
@@ -12302,14 +12235,15 @@ export default function LocalPage({
     let uploadedPoster: ProductImage | null = null;
 
     try {
-      uploadedPoster = await uploadOriginalImageToCloudinary(posterFile);
+      uploadedPoster = await uploadImageToLocalServer(posterFile);
 
       const posterRecord: ProductPosterRecord = {
         id: crypto.randomUUID(),
         fileName: uploadedPoster.name,
         posterName: posterName.trim() || currentProduct.name,
+        assetId: uploadedPoster.assetId,
         url: uploadedPoster.dataUrl,
-        publicId: uploadedPoster.publicId,
+        publicId: "",
         version: uploadedPoster.version,
         createdAt: new Date().toISOString(),
       };
@@ -12324,13 +12258,13 @@ export default function LocalPage({
       commitLocalProduct(nextProduct);
 
       if (cleanup.failed.length > 0) {
-        Toastify("Đã lưu Poster nhưng còn tài nguyên Cloudinary cũ chưa xóa được.", 300);
+        Toastify("Đã lưu Poster nhưng còn tài nguyên Image Server cũ chưa xóa được.", 300);
       } else {
         Toastify("Đã lưu Poster vào sản phẩm.", 200);
       }
     } catch (error) {
-      if (uploadedPoster?.publicId) {
-        await deleteUnattachedCloudinaryImages([uploadedPoster.publicId]).catch(() => undefined);
+      if (uploadedPoster?.assetId) {
+        await deleteUnattachedMediaAssets([uploadedPoster.assetId]).catch(() => undefined);
       }
       throw error;
     }
@@ -12370,7 +12304,7 @@ export default function LocalPage({
       return;
     }
 
-    // Lưu phần dữ liệu/ảnh Cloudinary đã có trước. Upload file mới luôn chạy nền
+    // Lưu phần dữ liệu/ảnh Image Server đã có trước. Upload file mới luôn chạy nền
     // sau bước này nên bấm Lưu không còn phải chờ từng ảnh xử lý xong.
     await saveProductToDb(currentProduct);
 
@@ -12387,7 +12321,7 @@ export default function LocalPage({
         lastModified: record.lastModified || Date.now(),
       });
 
-      uploadedImage = await uploadOriginalImageToCloudinary(file, record.image);
+      uploadedImage = await uploadImageToLocalServer(file, record.image);
       const uploadedRecord: PendingImageUploadRecord = {
         ...record,
         uploadedImage,
@@ -12405,7 +12339,7 @@ export default function LocalPage({
     }
 
     if (cancelledPendingImageUploadIdsRef.current.has(record.id)) {
-      await deleteUnattachedCloudinaryImages([uploadedImage.publicId]).catch(
+      await deleteUnattachedMediaAssets([uploadedImage.assetId]).catch(
         () => undefined,
       );
       await removeQueuedImageUpload(record, true);
@@ -12453,7 +12387,7 @@ export default function LocalPage({
           const message =
             error instanceof Error
               ? error.message
-              : "Không thể đồng bộ ảnh lên Cloudinary";
+              : "Không thể đồng bộ ảnh lên Image Server";
           Toastify(`${message}. Ảnh vẫn được giữ trong hàng đợi trên thiết bị.`, 400);
         }
       }
@@ -12551,19 +12485,52 @@ export default function LocalPage({
 
     if (records.length === 0) return;
 
+    const normalizePendingImage = (value: unknown): ProductImage | null => {
+      if (!value || typeof value !== "object") return null;
+      const image = value as Record<string, unknown>;
+      if (
+        typeof image.id !== "string" ||
+        typeof image.name !== "string" ||
+        typeof image.dataUrl !== "string" ||
+        typeof image.size !== "number" ||
+        typeof image.type !== "string" ||
+        typeof image.createdAt !== "string"
+      ) return null;
+      const assetId = typeof image.assetId === "string" ? image.assetId : "";
+      const isLocalAsset = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(assetId) &&
+        image.dataUrl === `/api/local-products/media/${assetId}`;
+      return {
+        id: image.id,
+        assetId: isLocalAsset ? assetId : "",
+        name: image.name,
+        dataUrl: isLocalAsset ? image.dataUrl : "",
+        size: image.size,
+        type: image.type,
+        createdAt: image.createdAt,
+        publicId: "",
+        version: typeof image.version === "number" ? image.version : 0,
+      };
+    };
+
     const hydratedRecords = records.flatMap((record) => {
       const rawSnapshot = record.product as unknown as Record<string, unknown>;
       const mappedId = legacyProductIdMapRef.current[record.productId];
       const mongoId = isMongoObjectIdString(record.productId)
         ? record.productId
         : mappedId ?? (isMongoObjectIdString(rawSnapshot._id) ? rawSnapshot._id : "");
-      if (!mongoId) return [];
+      if (!mongoId || !(record.file instanceof Blob)) return [];
 
       const snapshotProduct = normalizeProduct({ ...rawSnapshot, _id: mongoId });
-      if (!snapshotProduct) return [];
+      const image = normalizePendingImage(record.image);
+      if (!snapshotProduct || !image) return [];
 
+      const uploadedImage = normalizePendingImage(record.uploadedImage);
       return [{
         ...record,
+        image,
+        ...(uploadedImage && isUploadedProductImage(uploadedImage)
+          ? { uploadedImage }
+          : { uploadedImage: undefined }),
         productId: mongoId,
         product: snapshotProduct,
       }];
@@ -12624,14 +12591,11 @@ export default function LocalPage({
   }, []);
 
   const cleanupUnattachedDraftImages = (): void => {
-    const publicIds = [...draft.images, ...draft.internalImages]
-      .map((image) => image.publicId)
-      .filter(
-        (publicId) =>
-          publicId && !persistedDraftPublicIdsRef.current.has(publicId),
-      );
-    void deleteUnattachedCloudinaryImages(publicIds).catch((error) => {
-      console.error("Không thể dọn ảnh Cloudinary chưa gắn sản phẩm", error);
+    const assetIds = [...draft.images, ...draft.internalImages]
+      .map((image) => image.assetId)
+      .filter((assetId) => assetId && !persistedDraftAssetIdsRef.current.has(assetId));
+    void deleteUnattachedMediaAssets(assetIds).catch((error) => {
+      console.error("Không thể dọn ảnh chưa gắn sản phẩm", error);
     });
   };
 
@@ -12645,7 +12609,7 @@ export default function LocalPage({
         setDraft(emptyDraft);
         setIsDraftImagePreviewVisible(false);
         setEditingId("");
-        persistedDraftPublicIdsRef.current = new Set<string>();
+        persistedDraftAssetIdsRef.current = new Set<string>();
       }
 
       if (closingModal === "slotDetail") {
@@ -12716,7 +12680,7 @@ export default function LocalPage({
       cleanupUnattachedDraftImages();
       releaseUnsubmittedDraftImages();
     }
-    persistedDraftPublicIdsRef.current = new Set<string>();
+    persistedDraftAssetIdsRef.current = new Set<string>();
     setModalStack([]);
     setSelectedSlotId("");
     setSelectedAlbumImageId("");
@@ -12766,7 +12730,7 @@ export default function LocalPage({
       ...emptyDraft,
       contentType: scopedContentType,
     });
-    persistedDraftPublicIdsRef.current = new Set<string>();
+    persistedDraftAssetIdsRef.current = new Set<string>();
     openModal("product");
   };
 
@@ -12792,7 +12756,7 @@ export default function LocalPage({
       });
       pendingImageObjectUrlsRef.current.set(image.id, image.dataUrl);
       // File gốc được giữ thành Blob trong IndexedDB ngay từ lúc chọn, nhưng
-      // không chặn giao diện hay phải đợi Cloudinary mới thấy ảnh trong form.
+      // không chặn giao diện hay phải đợi Image Server mới thấy ảnh trong form.
       void cacheProductImageBlob(image, file).catch(() => undefined);
       return image;
     });
@@ -12986,15 +12950,15 @@ export default function LocalPage({
     }
 
     if (
-      removedImage?.publicId &&
-      !persistedDraftPublicIdsRef.current.has(removedImage.publicId)
+      removedImage?.assetId &&
+      !persistedDraftAssetIdsRef.current.has(removedImage.assetId)
     ) {
-      void deleteUnattachedCloudinaryImages([removedImage.publicId]).catch((error) => {
-        console.error("Không thể xóa ảnh Cloudinary khỏi bản nháp", error);
+      void deleteUnattachedMediaAssets([removedImage.assetId]).catch((error) => {
+        console.error("Không thể xóa ảnh Image Server khỏi bản nháp", error);
       });
     }
 
-    if (removedImage?.publicId) {
+    if (removedImage?.assetId) {
       void removeProductImageBlobCaches(removedImage).catch(() => undefined);
     }
 
@@ -13045,7 +13009,7 @@ export default function LocalPage({
     releaseUnsubmittedDraftImages();
     setDraft(emptyDraft);
     setEditingId("");
-    persistedDraftPublicIdsRef.current = new Set<string>();
+    persistedDraftAssetIdsRef.current = new Set<string>();
   };
 
   const synchronizePendingImageUploadsWithProduct = (
@@ -13197,9 +13161,9 @@ export default function LocalPage({
     const pendingRecords = collectDraftPendingImageUploads(product);
 
     synchronizePendingImageUploadsWithProduct(product);
-    persistedDraftPublicIdsRef.current = new Set(
+    persistedDraftAssetIdsRef.current = new Set(
       [...product.images, ...product.internalImages]
-        .map((image) => image.publicId)
+        .map((image) => image.assetId)
         .filter(Boolean),
     );
     commitLocalProduct(product);
@@ -13217,7 +13181,7 @@ export default function LocalPage({
         .then((cleanup) => {
           if (cleanup.failed.length > 0) {
             Toastify(
-              `Đã lưu sản phẩm nhưng còn ${cleanup.failed.length} ảnh Cloudinary chưa xóa được`,
+              `Đã lưu sản phẩm nhưng còn ${cleanup.failed.length} ảnh Image Server chưa xóa được`,
               300,
             );
           }
@@ -13237,7 +13201,7 @@ export default function LocalPage({
 
     Toastify(
       uploadCount > 0
-        ? `${actionLabel}; ${uploadCount} ảnh đang tải nền lên Cloudinary`
+        ? `${actionLabel}; ${uploadCount} ảnh đang tải nền lên Image Server`
         : actionLabel,
       200,
     );
@@ -13261,8 +13225,8 @@ export default function LocalPage({
       images: product.images,
       internalImages: product.internalImages,
     });
-    persistedDraftPublicIdsRef.current = new Set(
-      [...product.images, ...product.internalImages].map((image) => image.publicId),
+    persistedDraftAssetIdsRef.current = new Set(
+      [...product.images, ...product.internalImages].map((image) => image.assetId),
     );
 
     openModal("product");
@@ -13276,7 +13240,7 @@ export default function LocalPage({
 
     requestConfirm({
       title: "Xóa sản phẩm?",
-      description: `Xóa vĩnh viễn ${productName}? Dữ liệu MongoDB và toàn bộ ảnh của sản phẩm trên Cloudinary sẽ bị xóa.`,
+      description: `Xóa vĩnh viễn ${productName}? Dữ liệu MongoDB và toàn bộ ảnh của sản phẩm trên Image Server sẽ bị xóa.`,
       confirmLabel: "Xóa sản phẩm",
       tone: "danger",
       onConfirm: async () => {
@@ -13322,8 +13286,8 @@ export default function LocalPage({
         setProducts(nextProducts);
         Toastify(
           cleanup.failed.length > 0
-            ? `Đã xóa sản phẩm khỏi MongoDB nhưng còn ${cleanup.failed.length} ảnh Cloudinary chưa xóa được`
-            : `Đã xóa sản phẩm và ${cleanup.deleted.length} ảnh Cloudinary`,
+            ? `Đã xóa sản phẩm khỏi MongoDB nhưng còn ${cleanup.failed.length} ảnh Image Server chưa xóa được`
+            : `Đã xóa sản phẩm và ${cleanup.deleted.length} ảnh Image Server`,
           cleanup.failed.length > 0 ? 300 : 200,
         );
       },
@@ -13806,7 +13770,7 @@ export default function LocalPage({
     requestConfirm({
       title: "Xóa dữ liệu hiện tại trước khi khôi phục?",
       description:
-        "Chỉ xóa dữ liệu tĩnh trên thiết bị: localStorage và IndexedDB. MongoDB và Cloudinary không bị thay đổi. Sau đó trang sẽ tải lại và mở bước chọn tệp backup mới.",
+        "Chỉ xóa dữ liệu tĩnh trên thiết bị: localStorage và IndexedDB. MongoDB và Image Server không bị thay đổi. Sau đó trang sẽ tải lại và mở bước chọn tệp backup mới.",
       confirmLabel: "Xóa Local và tiếp tục",
       tone: "danger",
       onConfirm: async () => {
@@ -13833,7 +13797,7 @@ export default function LocalPage({
   const executeClearAllLocalData = async (): Promise<void> => {
     if (!requestWriteAccess()) return;
 
-    setPageLoadingText("Đang xóa MongoDB và ảnh Cloudinary...");
+    setPageLoadingText("Đang xóa MongoDB và ảnh Image Server...");
     await waitForUiPaint();
 
     try {
@@ -13841,7 +13805,7 @@ export default function LocalPage({
       await clearBootstrapCache();
       resetLocalProductState();
       closeAllModals();
-      Toastify("Đã xóa toàn bộ dữ liệu MongoDB và Cloudinary", 200);
+      Toastify("Đã xóa toàn bộ dữ liệu MongoDB và Image Server", 200);
     } finally {
       setPageLoadingText("");
     }
@@ -13945,7 +13909,7 @@ export default function LocalPage({
     requestConfirm({
       title: "Xác nhận xóa dữ liệu hệ thống?",
       description:
-        "Toàn bộ sản phẩm, cấu hình trong MongoDB và mọi ảnh sản phẩm thuộc thư mục quản lý trên Cloudinary sẽ bị xóa.",
+        "Toàn bộ sản phẩm, cấu hình trong MongoDB và mọi ảnh sản phẩm thuộc thư mục quản lý trên Image Server sẽ bị xóa.",
       confirmLabel: "Xác nhận xóa",
       cancelLabel: "Hủy",
       tone: "danger",
@@ -13966,7 +13930,7 @@ export default function LocalPage({
         requestConfirm({
           title: "Xóa dữ liệu hệ thống lần cuối?",
           description:
-            "Thao tác tiếp theo sẽ xóa toàn bộ dữ liệu MongoDB và ảnh Cloudinary. Không thể hoàn tác.",
+            "Thao tác tiếp theo sẽ xóa toàn bộ dữ liệu MongoDB và ảnh Image Server. Không thể hoàn tác.",
           confirmLabel: "Sẵn sàng xóa",
           cancelLabel: "Hủy",
           tone: "danger",
@@ -13996,7 +13960,7 @@ export default function LocalPage({
     requestConfirm({
       title: "Xóa toàn bộ dữ liệu Local trên thiết bị?",
       description:
-        "Chỉ xóa toàn bộ localStorage và IndexedDB của ứng dụng trên thiết bị này. MongoDB và Cloudinary không bị thay đổi. Trạng thái ảnh đã tải trong sessionStorage chỉ được xóa bằng nút Xóa phiên.",
+        "Chỉ xóa toàn bộ localStorage và IndexedDB của ứng dụng trên thiết bị này. MongoDB và Image Server không bị thay đổi. Trạng thái ảnh đã tải trong sessionStorage chỉ được xóa bằng nút Xóa phiên.",
       confirmLabel: "Xóa dữ liệu Local",
       tone: "danger",
       onConfirm: async () => {
@@ -14080,7 +14044,7 @@ export default function LocalPage({
       }
 
       setPageLoadingText(
-        `Đang import ${payload.products.length} sản phẩm vào MongoDB và Cloudinary...`,
+        `Đang import ${payload.products.length} sản phẩm vào MongoDB và Image Server...`,
       );
       await waitForUiPaint();
 
@@ -15810,7 +15774,7 @@ export default function LocalPage({
     let uploadedImage: ProductImage | null = null;
     let shouldKeepUploadedAsset = false;
     let canvas: HTMLCanvasElement | null = null;
-    let cleanup = emptyCloudinaryCleanup();
+    let cleanup = emptyMediaCleanup();
     let databaseSyncPending = false;
 
     try {
@@ -15916,9 +15880,9 @@ export default function LocalPage({
       }
 
       // Upload kết quả trước, rồi giữ nguyên ID để thay thế đúng ảnh đang chọn.
-      uploadedImage = await uploadOriginalImageToCloudinary(outputFile, baseImage);
-      if (!uploadedImage.publicId.trim() || !uploadedImage.dataUrl.trim()) {
-        throw new Error("Cloudinary không trả về URL hoặc public ID của ảnh ghép");
+      uploadedImage = await uploadImageToLocalServer(outputFile, baseImage);
+      if (!uploadedImage.assetId.trim() || !uploadedImage.dataUrl.trim()) {
+        throw new Error("Image Server không trả về URL hoặc public ID của ảnh ghép");
       }
 
       const nextFieldImages = [...currentFieldImages];
@@ -16008,7 +15972,7 @@ export default function LocalPage({
       } else {
         Toastify(
           cleanup.failed.length > 0
-            ? `Đã lưu ảnh ghép lên DB và tải ảnh gốc về máy; còn ${cleanup.failed.length} ảnh Cloudinary cũ chưa xóa được`
+            ? `Đã lưu ảnh ghép lên DB và tải ảnh gốc về máy; còn ${cleanup.failed.length} ảnh Image Server cũ chưa xóa được`
             : "Đã lưu ảnh ghép lên DB, thay ảnh gốc và tải ảnh nguyên bản về máy",
           cleanup.failed.length > 0 ? 300 : 200,
         );
@@ -16019,8 +15983,8 @@ export default function LocalPage({
         canvas.height = 0;
       }
       // Chỉ xóa asset khi chưa gắn nó vào sản phẩm. Tránh xóa ảnh cần giữ/retry.
-      if (uploadedImage?.publicId && !shouldKeepUploadedAsset) {
-        await deleteUnattachedCloudinaryImages([uploadedImage.publicId]).catch(
+      if (uploadedImage?.assetId && !shouldKeepUploadedAsset) {
+        await deleteUnattachedMediaAssets([uploadedImage.assetId]).catch(
           () => undefined,
         );
       }
@@ -21006,7 +20970,7 @@ export default function LocalPage({
                   }
                   title={
                     pendingImageUploadCount > 0
-                      ? `Đang tải nền ${pendingImageUploadCount} ảnh lên Cloudinary; nhấn để đồng bộ MongoDB và thử lại ảnh lỗi`
+                      ? `Đang tải nền ${pendingImageUploadCount} ảnh lên Image Server; nhấn để đồng bộ MongoDB và thử lại ảnh lỗi`
                       : availableRemoteSyncVersion !== null &&
                         availableRemoteSyncVersion > cacheSyncVersion
                         ? "Có dữ liệu mới từ thiết bị khác; nhấn để đồng bộ phần thay đổi"
@@ -21014,7 +20978,7 @@ export default function LocalPage({
                   }
                   aria-label={
                     pendingImageUploadCount > 0
-                      ? `Đang tải nền ${pendingImageUploadCount} ảnh lên Cloudinary`
+                      ? `Đang tải nền ${pendingImageUploadCount} ảnh lên Image Server`
                       : availableRemoteSyncVersion !== null &&
                         availableRemoteSyncVersion > cacheSyncVersion
                         ? `Có dữ liệu mới từ thiết bị khác; đồng bộ phần thay đổi · ${formatHeaderShortcutLabel(headerShortcuts.refreshCloud)}`
@@ -21305,7 +21269,7 @@ export default function LocalPage({
                             <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden border border-white/[0.08] bg-black/30">
                               {product.images[0] ? (
                                 <img
-                                  src={createCloudinaryThumbnailUrl(
+                                  src={createMediaImageUrl(
                                     product.images[0].dataUrl,
                                     96,
                                   )}
@@ -21934,7 +21898,7 @@ export default function LocalPage({
                                   >
                                     {product.images[0] ? (
                                       <img
-                                        src={createCloudinaryThumbnailUrl(
+                                        src={createMediaImageUrl(
                                           product.images[0].dataUrl,
                                           480,
                                         )}
@@ -21970,7 +21934,7 @@ export default function LocalPage({
 
                                     {pendingImageCount > 0 ? (
                                       <span
-                                        title={`${pendingImageCount} ảnh đang tải nền lên Cloudinary`}
+                                        title={`${pendingImageCount} ảnh đang tải nền lên Image Server`}
                                         className={`absolute left-2 ${imagesDownloaded ? "top-[50px]" : "top-9"} z-10 border border-cyan-200/35 bg-cyan-300/15 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-cyan-50 backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]`}
                                       >
                                         Đang tải {pendingImageCount} ảnh
@@ -24859,7 +24823,7 @@ export default function LocalPage({
                                           }
                                         >
                                           {assignedProduct?.images[0] ? (<img
-                                            src={createCloudinaryThumbnailUrl(
+                                            src={createMediaImageUrl(
                                               assignedProduct.images[0].dataUrl,
                                               240,
                                             )}
@@ -25035,7 +24999,7 @@ export default function LocalPage({
                                     }}
                                   >
                                     {product.images[0] ? (<img
-                                      src={createCloudinaryThumbnailUrl(
+                                      src={createMediaImageUrl(
                                         product.images[0].dataUrl,
                                         240,
                                       )}
@@ -26491,7 +26455,7 @@ export default function LocalPage({
                               Dữ liệu Cloud
                             </h3>
                             <p className="mt-0.5 text-[10px] text-slate-400">
-                              Đồng bộ MongoDB và Cloudinary
+                              Đồng bộ MongoDB và Image Server
                             </p>
                           </div>
                         </div>
@@ -26643,7 +26607,7 @@ export default function LocalPage({
                           }
                         >
                           {selectedAssignedSlot.product.images[0] ? (<img
-                            src={createCloudinaryThumbnailUrl(
+                            src={createMediaImageUrl(
                               selectedAssignedSlot.product.images[0].dataUrl,
                               320,
                             )}
@@ -26689,7 +26653,7 @@ export default function LocalPage({
                                     })
                                   }
                                 > <img
-                                    src={createCloudinaryThumbnailUrl(
+                                    src={createMediaImageUrl(
                                       image.dataUrl,
                                       240,
                                     )}
@@ -27025,7 +26989,7 @@ export default function LocalPage({
                               aria-label="Mở ảnh toàn màn hình"
                             >
                               <img
-                                src={createCloudinaryThumbnailUrl(
+                                src={createMediaImageUrl(
                                   selectedAlbumImage.dataUrl,
                                   1280,
                                 )}
@@ -27112,7 +27076,7 @@ export default function LocalPage({
                                         title={`${internal ? "Ảnh nội bộ" : "Ảnh chính"} ${index + 1}`}
                                       >
                                         <img
-                                          src={createCloudinaryThumbnailUrl(image.dataUrl, 240)}
+                                          src={createMediaImageUrl(image.dataUrl, 240)}
                                           alt={image.name}
                                           width={240}
                                           height={240}
@@ -27642,7 +27606,7 @@ export default function LocalPage({
                     <div className="flex min-h-[34dvh] min-w-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/35 p-2 lg:min-h-0">
                       {currentPostQueueProduct.images[0]?.dataUrl ? (
                         <img
-                          src={createCloudinaryThumbnailUrl(currentPostQueueProduct.images[0].dataUrl, 1280)}
+                          src={createMediaImageUrl(currentPostQueueProduct.images[0].dataUrl, 1280)}
                           alt={currentPostQueueProduct.name}
                           width={1280}
                           height={1280}

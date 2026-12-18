@@ -10,12 +10,13 @@ const PRODUCT_CONTENT_TYPES = [
 const productImageSchema = new Schema(
   {
     id: { type: String, required: true },
+    assetId: { type: String, default: "", index: true },
     name: { type: String, required: true },
-    dataUrl: { type: String, required: true },
+    dataUrl: { type: String, default: "" },
     size: { type: Number, required: true },
     type: { type: String, required: true },
     createdAt: { type: String, required: true },
-    publicId: { type: String, required: true, index: true },
+    publicId: { type: String, default: "" },
     version: { type: Number, default: 0 },
   },
   { _id: false },
@@ -24,10 +25,11 @@ const productImageSchema = new Schema(
 const productPosterSchema = new Schema(
   {
     id: { type: String, required: true },
+    assetId: { type: String, default: "", index: true },
     fileName: { type: String, required: true },
     posterName: { type: String, required: true },
-    url: { type: String, required: true },
-    publicId: { type: String, required: true, index: true },
+    url: { type: String, default: "" },
+    publicId: { type: String, default: "" },
     version: { type: Number, default: 0 },
     createdAt: { type: String, required: true },
   },
