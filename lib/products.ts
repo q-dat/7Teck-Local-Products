@@ -1,86 +1,142 @@
-import type { ProductInput, ProductRecord } from "@/types/local-products";
+import type { ProductInput, ProductRecord, ProductImageRecord } from "@/types/local-products";
 import { connectMongo } from "@/lib/mongodb";
 import AppStateModel from "@/models/AppState";
 import ProductModel from "@/models/Product";
+import MediaAssetModel from "@/models/MediaAsset";
 import { isMongoObjectIdString } from "@/lib/mongo-id";
+import { getMediaAssetUrl, isLocalMediaUrl, isMediaAssetId } from "@/lib/media-storage";
 
 export { isMongoObjectIdString } from "@/lib/mongo-id";
 
-type ImageLike = { publicId?: unknown };
+type AssetLike = { assetId?: unknown };
 
-export const getProductPublicIds = (product: unknown): string[] => {
+const collectAssetIds = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const assetId = (item as AssetLike).assetId;
+    return isMediaAssetId(assetId) ? [assetId] : [];
+  });
+};
+
+export const getProductAssetIds = (product: unknown): string[] => {
   if (!product || typeof product !== "object") return [];
   const record = product as {
     images?: unknown;
     internalImages?: unknown;
     posters?: unknown;
   };
-
-  const imagePublicIds = [record.images, record.internalImages].flatMap(
-    (value) => {
-      if (!Array.isArray(value)) return [];
-      return value.flatMap((image) => {
-        const publicId = (image as ImageLike | null)?.publicId;
-        return typeof publicId === "string" && publicId.trim()
-          ? [publicId.trim()]
-          : [];
-      });
-    },
-  );
-
-  const posterPublicIds = Array.isArray(record.posters)
-    ? record.posters.flatMap((poster) => {
-        const publicId = (poster as ImageLike | null)?.publicId;
-        return typeof publicId === "string" && publicId.trim()
-          ? [publicId.trim()]
-          : [];
-      })
-    : [];
-
-  return [...imagePublicIds, ...posterPublicIds];
+  return [
+    ...collectAssetIds(record.images),
+    ...collectAssetIds(record.internalImages),
+    ...collectAssetIds(record.posters),
+  ];
 };
 
-export const validateProductInput = (value: unknown): ProductInput => {
-  if (!value || typeof value !== "object")
-    throw new Error("Sản phẩm không hợp lệ");
-  const product = value as Partial<ProductRecord> & Record<string, unknown>;
+export const getExistingMediaAssetIds = async (products: unknown[]): Promise<Set<string>> => {
+  await connectMongo();
+  const assetIds = [...new Set(products.flatMap(getProductAssetIds))];
+  if (assetIds.length === 0) return new Set<string>();
+  const assets = await MediaAssetModel.find({ assetId: { $in: assetIds } })
+    .select({ assetId: 1, _id: 0 })
+    .lean();
+  return new Set(assets.map((asset) => String(asset.assetId)));
+};
 
+const normalizeImageInput = (value: unknown): ProductImageRecord | null => {
+  if (!value || typeof value !== "object") return null;
+  const image = value as Record<string, unknown>;
+  const assetId = image.assetId;
+  if (!isMediaAssetId(assetId) || !isLocalMediaUrl(image.dataUrl, assetId)) {
+    return null;
+  }
+  if (
+    typeof image.id !== "string" ||
+    typeof image.name !== "string" ||
+    typeof image.dataUrl !== "string" ||
+    typeof image.size !== "number" ||
+    typeof image.type !== "string" ||
+    typeof image.createdAt !== "string"
+  ) {
+    throw new Error("Metadata ảnh không hợp lệ");
+  }
+  return {
+    id: image.id,
+    assetId,
+    name: image.name,
+    dataUrl: getMediaAssetUrl(assetId),
+    size: image.size,
+    type: image.type,
+    createdAt: image.createdAt,
+    publicId: "",
+    version: typeof image.version === "number" ? image.version : 1,
+  };
+};
+
+const normalizePosterInput = (value: unknown) => {
+  if (!value || typeof value !== "object") return null;
+  const poster = value as Record<string, unknown>;
+  const assetId = poster.assetId;
+  if (!isMediaAssetId(assetId) || !isLocalMediaUrl(poster.url, assetId)) {
+    return null;
+  }
+  if (
+    typeof poster.id !== "string" ||
+    typeof poster.fileName !== "string" ||
+    typeof poster.posterName !== "string" ||
+    typeof poster.url !== "string" ||
+    typeof poster.createdAt !== "string"
+  ) {
+    throw new Error("Metadata Poster không hợp lệ");
+  }
+  return {
+    id: poster.id,
+    assetId,
+    fileName: poster.fileName,
+    posterName: poster.posterName,
+    url: getMediaAssetUrl(assetId),
+    publicId: "",
+    version: typeof poster.version === "number" ? poster.version : 1,
+    createdAt: poster.createdAt,
+  };
+};
+
+export const validateProductInput = async (
+  value: unknown,
+  knownAssetIds?: ReadonlySet<string>,
+): Promise<ProductInput> => {
+  if (!value || typeof value !== "object") {
+    throw new Error("Sản phẩm không hợp lệ");
+  }
+  const product = value as Partial<ProductRecord> & Record<string, unknown>;
   if (typeof product.name !== "string" || !product.name.trim()) {
     throw new Error("Sản phẩm thiếu tên");
   }
 
-  const posters = Array.isArray(product.posters) ? product.posters : [];
+  const images = Array.isArray(product.images)
+    ? product.images.map(normalizeImageInput).filter((image): image is ProductImageRecord => image !== null)
+    : [];
+  const internalImages = Array.isArray(product.internalImages)
+    ? product.internalImages.map(normalizeImageInput).filter((image): image is ProductImageRecord => image !== null)
+    : [];
+  const posters = Array.isArray(product.posters)
+    ? product.posters.map(normalizePosterInput).filter((poster): poster is NonNullable<ReturnType<typeof normalizePosterInput>> => poster !== null)
+    : [];
 
-  for (const image of [
-    ...(product.images ?? []),
-    ...(product.internalImages ?? []),
-  ]) {
-    if (!image || typeof image !== "object")
-      throw new Error("Ảnh không hợp lệ");
-    if (!image.publicId || !image.dataUrl) {
-      throw new Error("Ảnh chưa được upload hoàn tất lên Cloudinary");
-    }
-    if (image.dataUrl.startsWith("data:")) {
-      throw new Error(
-        "MongoDB không nhận ảnh Base64; hãy upload ảnh lên Cloudinary trước",
-      );
-    }
-  }
-
-  for (const poster of posters) {
-    if (!poster || typeof poster !== "object")
-      throw new Error("Poster không hợp lệ");
-    if (
-      typeof poster.id !== "string" ||
-      typeof poster.fileName !== "string" ||
-      typeof poster.posterName !== "string" ||
-      typeof poster.url !== "string" ||
-      typeof poster.publicId !== "string" ||
-      !poster.publicId.trim() ||
-      !poster.url.startsWith("https://")
-    ) {
-      throw new Error("Poster chưa được upload hoàn tất lên Cloudinary");
-    }
+  const assetIds = [
+    ...images.map((image) => image.assetId),
+    ...internalImages.map((image) => image.assetId),
+    ...posters.map((poster) => poster.assetId),
+  ];
+  let existingAssetIds = knownAssetIds;
+  if (!existingAssetIds) {
+    await connectMongo();
+    const existingAssets = assetIds.length > 0
+      ? await MediaAssetModel.find({ assetId: { $in: assetIds } })
+          .select({ assetId: 1, _id: 0 })
+          .lean()
+      : [];
+    existingAssetIds = new Set(existingAssets.map((asset) => String(asset.assetId)));
   }
 
   const fields = { ...product };
@@ -93,7 +149,25 @@ export const validateProductInput = (value: unknown): ProductInput => {
     fullName: typeof product.fullName === "string" ? product.fullName : "",
     categoryGroup:
       typeof product.categoryGroup === "string" ? product.categoryGroup : "",
-    posters,
+    images: images.filter((image) => existingAssetIds.has(image.assetId ?? "")),
+    internalImages: internalImages.filter((image) => existingAssetIds.has(image.assetId ?? "")),
+    posters: posters.filter((poster) => existingAssetIds.has(poster.assetId ?? "")),
+  };
+};
+
+const normalizeProductMedia = (source: Record<string, unknown>) => {
+  const normalizeImageArray = (value: unknown): ProductImageRecord[] =>
+    Array.isArray(value)
+      ? value.map(normalizeImageInput).filter((image): image is ProductImageRecord => image !== null)
+      : [];
+  const normalizePosterArray = (value: unknown) =>
+    Array.isArray(value)
+      ? value.map(normalizePosterInput).filter((poster): poster is NonNullable<ReturnType<typeof normalizePosterInput>> => poster !== null)
+      : [];
+  return {
+    images: normalizeImageArray(source.images),
+    internalImages: normalizeImageArray(source.internalImages),
+    posters: normalizePosterArray(source.posters),
   };
 };
 
@@ -101,7 +175,6 @@ export const serializeProductRecord = (value: unknown): ProductRecord => {
   if (!value || typeof value !== "object") {
     throw new Error("Sản phẩm MongoDB không hợp lệ");
   }
-
   const source = value as Record<string, unknown>;
   const mongoId = source._id;
   if (
@@ -110,12 +183,12 @@ export const serializeProductRecord = (value: unknown): ProductRecord => {
   ) {
     throw new Error("Sản phẩm MongoDB thiếu _id");
   }
-
   const fields = { ...source };
   delete fields._id;
   delete fields.id;
   return {
     ...fields,
+    ...normalizeProductMedia(source),
     fullName: typeof source.fullName === "string" ? source.fullName : "",
     _id: String(mongoId),
   } as ProductRecord;
