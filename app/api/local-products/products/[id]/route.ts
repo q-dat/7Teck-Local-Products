@@ -1,8 +1,8 @@
-import { deleteUnusedMediaAssets } from "@/lib/media-storage";
+import { destroyCloudinaryImages } from "@/lib/cloudinary";
 import { apiError, jsonNoStore } from "@/lib/http";
 import {
   ensureLegacyProductIdMigration,
-  getProductAssetIds,
+  getProductPublicIds,
   isMongoObjectIdString,
   serializeProductRecord,
   validateProductInput,
@@ -34,7 +34,7 @@ export async function PUT(request: Request, context: RouteContext) {
     ) {
       return apiError(new Error("_id sản phẩm không khớp"), 400);
     }
-    const product = await validateProductInput(body);
+    const product = validateProductInput(body);
 
     const { value: previous, syncVersion } = await runWithSyncChange(
       { entity: "product", entityId: mongoId.toHexString(), operation: "upsert" },
@@ -54,11 +54,11 @@ export async function PUT(request: Request, context: RouteContext) {
       },
     );
 
-    const nextAssetIds = new Set(getProductAssetIds(product));
-    const removedAssetIds = getProductAssetIds(previous).filter(
-      (assetId) => !nextAssetIds.has(assetId),
+    const nextPublicIds = new Set(getProductPublicIds(product));
+    const removedPublicIds = getProductPublicIds(previous).filter(
+      (publicId) => !nextPublicIds.has(publicId),
     );
-    const cleanup = await deleteUnusedMediaAssets(removedAssetIds);
+    const cleanup = await destroyCloudinaryImages(removedPublicIds);
 
     return jsonNoStore({
       ok: true,
@@ -90,7 +90,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
       },
     );
 
-    const cleanup = await deleteUnusedMediaAssets(getProductAssetIds(product));
+    const cleanup = await destroyCloudinaryImages(getProductPublicIds(product));
     return jsonNoStore({ ok: true, cleanup, syncVersion });
   } catch (error) {
     return apiError(error);

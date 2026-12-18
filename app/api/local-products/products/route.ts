@@ -1,9 +1,8 @@
-import { deleteUnusedMediaAssets } from "@/lib/media-storage";
+import { destroyCloudinaryImages } from "@/lib/cloudinary";
 import { apiError, jsonNoStore } from "@/lib/http";
 import {
   ensureLegacyProductIdMigration,
-  getExistingMediaAssetIds,
-  getProductAssetIds,
+  getProductPublicIds,
   isMongoObjectIdString,
   serializeProductRecord,
   validateProductInput,
@@ -32,7 +31,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const product = await validateProductInput(await request.json());
+    const product = validateProductInput(await request.json());
     await ensureLegacyProductIdMigration();
 
     const mongoId = new Types.ObjectId();
@@ -69,8 +68,7 @@ export async function PUT(request: Request) {
     }
 
     const rawProducts = body.products as unknown[];
-    const existingAssetIds = await getExistingMediaAssetIds(rawProducts);
-    const products = await Promise.all(rawProducts.map(async (value) => {
+    const products = rawProducts.map((value) => {
       if (!value || typeof value !== "object") {
         throw new Error("Sản phẩm import không hợp lệ");
       }
@@ -82,14 +80,14 @@ export async function PUT(request: Request) {
       }
 
       return {
-        data: await validateProductInput(value, existingAssetIds),
+        data: validateProductInput(value),
         mongoId: typeof suppliedId === "string" ? suppliedId.toLowerCase() : null,
         legacyId:
           (typeof record.legacyId === "string" && record.legacyId.trim()) ||
           (typeof record.id === "string" && record.id.trim()) ||
           "",
       };
-    }));
+    });
 
     const suppliedIds = products.flatMap((product) =>
       product.mongoId ? [product.mongoId] : [],
@@ -159,11 +157,11 @@ export async function PUT(request: Request) {
       },
     );
 
-    const currentAssetIds = new Set(result.products.flatMap(getProductAssetIds));
-    const obsoleteAssetIds = result.previous
-      .flatMap(getProductAssetIds)
-      .filter((assetId) => !currentAssetIds.has(assetId));
-    const cleanup = await deleteUnusedMediaAssets(obsoleteAssetIds);
+    const currentPublicIds = new Set(result.products.flatMap(getProductPublicIds));
+    const obsoletePublicIds = result.previous
+      .flatMap(getProductPublicIds)
+      .filter((publicId) => !currentPublicIds.has(publicId));
+    const cleanup = await destroyCloudinaryImages(obsoletePublicIds);
 
     return jsonNoStore({
       ok: true,

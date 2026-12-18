@@ -1,12 +1,18 @@
 export type ProductContentType =
-  | "technology"
-  | "realEstate"
-  | "rental"
-  | "propertyRental";
+  "technology" | "realEstate" | "rental" | "propertyRental";
 
-export type ProductImageRecord = {
+export type ProductPosterRecord = {
+  id: string;
+  fileName: string;
+  posterName: string;
+  url: string;
+  publicId: string;
+  version: number;
+  createdAt: string;
+};
+
+export type CloudinaryProductImage = {
   id?: string;
-  assetId?: string;
   name?: string;
   dataUrl: string;
   size?: number;
@@ -14,18 +20,6 @@ export type ProductImageRecord = {
   createdAt?: string;
   publicId?: string;
   version?: number;
-};
-
-
-export type ProductPosterRecord = {
-  id: string;
-  assetId?: string;
-  fileName: string;
-  posterName: string;
-  url: string;
-  publicId?: string;
-  version: number;
-  createdAt: string;
 };
 
 export type ProductRecord = {
@@ -41,8 +35,8 @@ export type ProductRecord = {
   categoryGroup: string;
   contentType: ProductContentType;
   realEstateComment: string;
-  images: ProductImageRecord[];
-  internalImages: ProductImageRecord[];
+  images: CloudinaryProductImage[];
+  internalImages: CloudinaryProductImage[];
   posters: ProductPosterRecord[];
   isDone: boolean;
   doneAt: string;
@@ -72,7 +66,7 @@ export type UsedProductRecord = {
   category?: string;
   categorySlug?: string;
   parentCategorySlug?: string | null;
-  images?: ProductImageRecord[];
+  images?: CloudinaryProductImage[];
   status?: string;
   pin?: string;
   contentType?: string;

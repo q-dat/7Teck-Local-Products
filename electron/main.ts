@@ -618,7 +618,6 @@ const startProductionNextServer = async (): Promise<string> => {
         ELECTRON_RUN_AS_NODE: "1",
         HOSTNAME: APP_HOST,
         NEXT_TELEMETRY_DISABLED: "1",
-        LOCAL_IMAGE_STORAGE_DIR: path.join(app.getPath("userData"), "images"),
         PORT: String(port),
       },
       stdio: ["ignore", "pipe", "pipe"],
