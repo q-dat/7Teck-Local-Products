@@ -1,4 +1,5 @@
 import { Schema, model, models } from "mongoose";
+import type { InferSchemaType, Model } from "mongoose";
 
 const PRODUCT_CONTENT_TYPES = [
   "technology",
@@ -17,6 +18,22 @@ const productImageSchema = new Schema(
     createdAt: { type: String, required: true },
     publicId: { type: String, required: true, index: true },
     version: { type: Number, default: 0 },
+  },
+  { _id: false },
+);
+
+const serverImageSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    url: { type: String, required: true },
+    size: { type: Number, required: true },
+    type: { type: String, required: true },
+    createdAt: { type: String, required: true },
+    field: {
+      type: String,
+      enum: ["images", "internalImages", "posters"],
+      required: true,
+    },
   },
   { _id: false },
 );
@@ -53,6 +70,8 @@ const productSchema = new Schema(
     realEstateComment: { type: String, default: "" },
     images: { type: [productImageSchema], default: [] },
     internalImages: { type: [productImageSchema], default: [] },
+    serverImages: { type: [serverImageSchema], default: [] },
+    serverImageSequence: { type: Number, default: 0, min: 0 },
     posters: { type: [productPosterSchema], default: [] },
     isDone: { type: Boolean, default: false },
     doneAt: { type: String, default: "" },
@@ -62,7 +81,28 @@ const productSchema = new Schema(
   { collection: "products", versionKey: false, id: false },
 );
 
-const ProductModel =
-  models.LocalProduct || model("LocalProduct", productSchema);
+// InferSchemaType represents hydrated subdocument arrays as Mongoose
+// DocumentArray. API payloads and bulkWrite replacements are plain objects,
+// so keep the model's persisted array fields as ordinary TypeScript arrays.
+type ProductImageRecord = InferSchemaType<typeof productImageSchema>;
+type ServerImageRecord = InferSchemaType<typeof serverImageSchema>;
+type ProductPosterRecord = InferSchemaType<typeof productPosterSchema>;
+
+type InferredProductSchema = InferSchemaType<typeof productSchema>;
+type ProductSchema = Omit<
+  InferredProductSchema,
+  "images" | "internalImages" | "serverImages" | "posters"
+> & {
+  images: ProductImageRecord[];
+  internalImages: ProductImageRecord[];
+  serverImages: ServerImageRecord[];
+  posters: ProductPosterRecord[];
+};
+
+const cachedProductModel = models.LocalProduct as
+  Model<ProductSchema> | undefined;
+
+const ProductModel: Model<ProductSchema> =
+  cachedProductModel ?? model<ProductSchema>("LocalProduct", productSchema);
 
 export default ProductModel;

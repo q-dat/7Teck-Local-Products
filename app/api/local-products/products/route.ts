@@ -1,8 +1,6 @@
-import { destroyCloudinaryImages } from "@/lib/cloudinary";
 import { apiError, jsonNoStore } from "@/lib/http";
 import {
   ensureLegacyProductIdMigration,
-  getProductPublicIds,
   isMongoObjectIdString,
   serializeProductRecord,
   validateProductInput,
@@ -42,7 +40,13 @@ export async function POST(request: Request) {
         operation: "upsert",
       },
       async (session) => {
-        const document = new ProductModel({ ...product, _id: mongoId });
+        const document = new ProductModel({
+          ...product,
+          images: [],
+          internalImages: [],
+          posters: [],
+          _id: mongoId,
+        });
         await document.save({ session });
         return document.toObject();
       },
@@ -105,14 +109,44 @@ export async function PUT(request: Request) {
           .lean();
 
         const legacyIdMap = { ...existingLegacyIdMap };
+        const previousById = new Map<string, Record<string, unknown>>(
+          previous.map((item: { _id: unknown }) => [
+            String(item._id),
+            item as unknown as Record<string, unknown>,
+          ]),
+        );
         const assignedProducts = products.map((product) => {
           const matchedLegacyId = product.legacyId
             ? legacyIdMap[product.legacyId]
             : undefined;
           const mongoId = product.mongoId ?? matchedLegacyId ?? new Types.ObjectId().toHexString();
+          const existing = previousById.get(mongoId);
 
           if (product.legacyId) legacyIdMap[product.legacyId] = mongoId;
-          return { ...product.data, _id: new Types.ObjectId(mongoId) };
+          return {
+            ...product.data,
+            // Legacy Cloudinary payloads are retained verbatim; this import path
+            // never migrates, updates, or deletes Cloudinary assets.
+            images: Array.isArray(existing?.images) ? existing.images : [],
+            internalImages: Array.isArray(existing?.internalImages)
+              ? existing.internalImages
+              : [],
+            posters: Array.isArray(existing?.posters) ? existing.posters : [],
+            serverImages:
+              product.data.serverImages.length > 0
+                ? product.data.serverImages
+                : Array.isArray(existing?.serverImages)
+                  ? existing.serverImages
+                  : [],
+            serverImageSequence: Math.max(
+              Number(existing?.serverImageSequence) || 0,
+              product.data.serverImages.reduce((maximum, image) => {
+                const match = image.id.match(new RegExp(`^${mongoId}-(\\d+)\\.`));
+                return match ? Math.max(maximum, Number(match[1])) : maximum;
+              }, 0),
+            ),
+            _id: new Types.ObjectId(mongoId),
+          };
         });
         const assignedIds = assignedProducts.map((product) => product._id.toHexString());
         if (new Set(assignedIds).size !== assignedIds.length) {
@@ -157,18 +191,13 @@ export async function PUT(request: Request) {
       },
     );
 
-    const currentPublicIds = new Set(result.products.flatMap(getProductPublicIds));
-    const obsoletePublicIds = result.previous
-      .flatMap(getProductPublicIds)
-      .filter((publicId) => !currentPublicIds.has(publicId));
-    const cleanup = await destroyCloudinaryImages(obsoletePublicIds);
+
 
     return jsonNoStore({
       ok: true,
       count: products.length,
       products: result.products.map(serializeProductRecord),
       legacyIdMap: result.legacyIdMap,
-      cleanup,
       syncVersion,
     });
   } catch (error) {

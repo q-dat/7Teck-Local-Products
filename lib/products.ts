@@ -51,19 +51,34 @@ export const validateProductInput = (value: unknown): ProductInput => {
 
   const posters = Array.isArray(product.posters) ? product.posters : [];
 
-  for (const image of [
-    ...(product.images ?? []),
-    ...(product.internalImages ?? []),
-  ]) {
-    if (!image || typeof image !== "object")
-      throw new Error("Ảnh không hợp lệ");
-    if (!image.publicId || !image.dataUrl) {
-      throw new Error("Ảnh chưa được upload hoàn tất lên Cloudinary");
+  const serverImages = Array.isArray(product.serverImages)
+    ? product.serverImages
+    : [];
+  for (const image of serverImages) {
+    if (!image || typeof image !== "object") {
+      throw new Error("Ảnh server không hợp lệ");
     }
-    if (image.dataUrl.startsWith("data:")) {
-      throw new Error(
-        "MongoDB không nhận ảnh Base64; hãy upload ảnh lên Cloudinary trước",
-      );
+    const record = image as Record<string, unknown>;
+    if (
+      typeof record.id !== "string" ||
+      (
+        !/^[a-f0-9]{24}-\d+\.(jpg|jpeg|png|webp|gif|avif)$/i.test(record.id) &&
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(record.id)
+      ) ||
+      typeof record.url !== "string" ||
+      !record.url.startsWith("/api/local-products/images/") ||
+      typeof record.size !== "number" ||
+      typeof record.type !== "string" ||
+      typeof record.createdAt !== "string" ||
+      !["images", "internalImages", "posters"].includes(String(record.field))
+    ) {
+      throw new Error("Thông tin ảnh server không hợp lệ");
+    }
+    if (
+      /^[a-f0-9]{24}-\d+\.(jpg|jpeg|png|webp|gif|avif)$/i.test(image.id) &&
+      image.url !== `/api/local-products/images/${image.id}`
+    ) {
+      throw new Error("Đường dẫn ảnh server không khớp ID ảnh");
     }
   }
 
@@ -76,10 +91,12 @@ export const validateProductInput = (value: unknown): ProductInput => {
       typeof poster.posterName !== "string" ||
       typeof poster.url !== "string" ||
       typeof poster.publicId !== "string" ||
-      !poster.publicId.trim() ||
-      !poster.url.startsWith("https://")
+      !(
+        poster.url.startsWith("https://") ||
+        poster.url.startsWith("/api/local-products/images/")
+      )
     ) {
-      throw new Error("Poster chưa được upload hoàn tất lên Cloudinary");
+      throw new Error("Poster chưa được lưu hoàn tất trên server");
     }
   }
 
@@ -87,6 +104,7 @@ export const validateProductInput = (value: unknown): ProductInput => {
   delete fields._id;
   delete fields.id;
   delete fields.legacyId;
+  delete fields.serverImageSequence;
 
   return {
     ...(fields as ProductInput),
@@ -94,6 +112,7 @@ export const validateProductInput = (value: unknown): ProductInput => {
     categoryGroup:
       typeof product.categoryGroup === "string" ? product.categoryGroup : "",
     posters,
+    serverImages,
   };
 };
 
@@ -114,6 +133,7 @@ export const serializeProductRecord = (value: unknown): ProductRecord => {
   const fields = { ...source };
   delete fields._id;
   delete fields.id;
+  delete fields.serverImageSequence;
   return {
     ...fields,
     fullName: typeof source.fullName === "string" ? source.fullName : "",

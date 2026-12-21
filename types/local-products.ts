@@ -1,6 +1,20 @@
 export type ProductContentType =
   "technology" | "realEstate" | "rental" | "propertyRental";
 
+export type ServerImageField = "images" | "internalImages" | "posters";
+
+export type ServerImageRecord = {
+  id: string;
+  url: string;
+  size: number;
+  type: string;
+  createdAt: string;
+  field: ServerImageField;
+  sourcePublicId?: string;
+  sourceImageId?: string;
+  posterName?: string;
+};
+
 export type ProductPosterRecord = {
   id: string;
   fileName: string;
@@ -37,6 +51,7 @@ export type ProductRecord = {
   realEstateComment: string;
   images: CloudinaryProductImage[];
   internalImages: CloudinaryProductImage[];
+  serverImages: ServerImageRecord[];
   posters: ProductPosterRecord[];
   isDone: boolean;
   doneAt: string;
