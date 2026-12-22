@@ -9,6 +9,7 @@ import { runWithSyncChange } from "@/lib/sync";
 import ProductModel from "@/models/Product";
 import { Types } from "mongoose";
 import { deleteServerImageFiles } from "@/lib/server-images";
+import { invalidateServerImageCacheManifest } from "@/lib/server-image-cache";
 
 export const runtime = "nodejs";
 
@@ -91,11 +92,23 @@ export async function PUT(request: Request, context: RouteContext) {
         ? product.serverImages.map((image) => image.url)
         : [],
     );
+    const removedServerImages = previousServerImages.filter(
+      (image) =>
+        typeof image.url === "string" && !nextImageUrls.has(image.url),
+    );
+    await Promise.all(
+      removedServerImages.flatMap((image) => {
+        const candidate =
+          typeof image.id === "string"
+            ? image.id
+            : typeof image.url === "string"
+              ? image.url.split("/").pop()?.split("?")[0] ?? ""
+              : "";
+        return candidate ? [invalidateServerImageCacheManifest(candidate)] : [];
+      }),
+    );
     await deleteServerImageFiles(
-      previousServerImages.filter(
-        (image) =>
-          typeof image.url === "string" && !nextImageUrls.has(image.url),
-      ),
+      removedServerImages,
       request.headers.get("x-local-image-directory"),
     );
 
@@ -131,8 +144,22 @@ export async function DELETE(request: Request, context: RouteContext) {
       },
     );
 
+    const deletedServerImages = Array.isArray(product.serverImages)
+      ? product.serverImages
+      : [];
+    await Promise.all(
+      deletedServerImages.flatMap((image) => {
+        const candidate =
+          typeof image.id === "string"
+            ? image.id
+            : typeof image.url === "string"
+              ? image.url.split("/").pop()?.split("?")[0] ?? ""
+              : "";
+        return candidate ? [invalidateServerImageCacheManifest(candidate)] : [];
+      }),
+    );
     await deleteServerImageFiles(
-      Array.isArray(product.serverImages) ? product.serverImages : [],
+      deletedServerImages,
       request.headers.get("x-local-image-directory"),
     );
     return jsonNoStore({ ok: true, syncVersion });

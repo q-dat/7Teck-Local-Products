@@ -9,6 +9,7 @@ import {
 import { isMongoObjectIdString } from "@/lib/products";
 import ProductModel from "@/models/Product";
 import { Types } from "mongoose";
+import { cacheServerImageFile } from "@/lib/server-image-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,6 +92,10 @@ export async function POST(request: Request) {
     }
 
     if (!imageId) throw new Error("Không thể tạo tên ảnh server");
+
+    // Generate fixed UI variants before returning so the first render can
+    // stream the cache immediately. Original bytes remain untouched.
+    await cacheServerImageFile(imageId).catch(() => undefined);
 
     return jsonNoStore({
       ok: true,

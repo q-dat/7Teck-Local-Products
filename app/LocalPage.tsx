@@ -92,6 +92,7 @@ type ProductImage = {
 
 type ServerImageRecord = {
   id: string;
+  name: string;
   url: string;
   size: number;
   type: string;
@@ -2390,12 +2391,6 @@ const apiRequest = async <T,>(path: string, init?: RequestInit): Promise<T> => {
       cache: "no-store",
       headers: {
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...((init?.method === "PUT" || init?.method === "DELETE") &&
-        path.startsWith("/products/")
-          ? {
-              "x-local-image-directory": loadServerImageStorageDirectory(),
-            }
-          : {}),
         ...init?.headers,
       },
     });
@@ -2579,42 +2574,6 @@ type DesktopStorageWindow = Window & {
     drive?: DesktopImageStorageBridge;
   };
 };
-
-const SERVER_IMAGE_STORAGE_DIRECTORY_STORAGE_KEY =
-  "local-products-server-image-directory-v1";
-
-const loadServerImageStorageDirectory = (): string => {
-  if (typeof window === "undefined") return "";
-
-  try {
-    return window.localStorage.getItem(
-      SERVER_IMAGE_STORAGE_DIRECTORY_STORAGE_KEY,
-    )?.trim() ?? "";
-  } catch {
-    return "";
-  }
-};
-
-const withServerImageStorageDirectory = (sourceUrl: string): string => {
-  // Image storage paths belong to the Next.js server, never to an individual
-  // browser. Keep image URLs portable across tabs, browsers, and devices.
-  return sourceUrl;
-};
-
-const withoutServerImageStorageDirectory = (sourceUrl: string): string => {
-  if (!sourceUrl.startsWith("/api/local-products/images/")) return sourceUrl;
-
-  try {
-    const url = new URL(sourceUrl, "http://localhost");
-    url.searchParams.delete("directory");
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch {
-    return sourceUrl;
-  }
-};
-
-const isAbsoluteServerImageDirectory = (value: string): boolean =>
-  /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+|\/)/i.test(value.trim());
 
 const DATA_STORAGE_MODE_STORAGE_KEY = "local-products-data-storage-mode-v1";
 
@@ -3119,13 +3078,13 @@ const toPersistedProduct = (product: LocalProduct): LocalProduct => {
       return record ? [record] : [];
     }),
     ...product.posters.flatMap((poster): ServerImageRecord[] => {
-      const normalizedPosterUrl = withoutServerImageStorageDirectory(poster.url);
-      const match = normalizedPosterUrl.match(/^\/api\/local-products\/images\/([^/?#]+)(?:[?#].*)?$/);
+      const match = poster.url.match(/^\/api\/local-products\/images\/([^/?#]+)$/);
       if (!match) return [];
       const existing = product.serverImages.find((image) => image.id === poster.id);
       return [{
         id: poster.id,
-        url: normalizedPosterUrl,
+        name: poster.posterName,
+        url: poster.url,
         size: existing?.size ?? 0,
         type: existing?.type ?? "image/png",
         createdAt: poster.createdAt,
@@ -4462,7 +4421,7 @@ const normalizeImages = (value: unknown): ProductImage[] => {
     images.push({
       id: record.id,
       name: record.name,
-      dataUrl: withServerImageStorageDirectory(record.dataUrl),
+      dataUrl: record.dataUrl,
       size: record.size,
       type: record.type,
       createdAt: record.createdAt,
@@ -4473,6 +4432,20 @@ const normalizeImages = (value: unknown): ProductImage[] => {
   }, []);
 };
 
+const normalizeServerImageUrl = (value: unknown): string | null => {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const parsed = new URL(value, "http://localpage.invalid");
+    const match = parsed.pathname.match(
+      /^\/api\/local-products\/images\/([a-f0-9-]+\.(?:jpg|jpeg|png|webp|gif|avif))$/iu,
+    );
+    return match ? `/api/local-products/images/${match[1]}` : null;
+  } catch {
+    return null;
+  }
+};
+
 const normalizeServerImages = (value: unknown): ServerImageRecord[] => {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item): ServerImageRecord[] => {
@@ -4480,20 +4453,22 @@ const normalizeServerImages = (value: unknown): ServerImageRecord[] => {
     const record = item as Record<string, unknown>;
     if (
       typeof record.id !== "string" ||
-      (typeof record.url !== "string" && typeof record.fileName !== "string") ||
       typeof record.size !== "number" ||
       typeof record.type !== "string" ||
       typeof record.createdAt !== "string" ||
       !["images", "internalImages", "posters"].includes(String(record.field))
     ) return [];
-    const legacyFileName = typeof record.fileName === "string" ? record.fileName : "";
-    const url = withoutServerImageStorageDirectory(
-      typeof record.url === "string"
-        ? record.url
-        : `/api/local-products/images/${legacyFileName}`,
+
+    const url = normalizeServerImageUrl(
+      typeof record.url === "string" ? record.url : record.fileName,
     );
+    if (!url) return [];
+
     return [{
       id: record.id,
+      name: typeof record.name === "string" && record.name.trim()
+        ? record.name
+        : record.id,
       url,
       size: record.size,
       type: record.type,
@@ -4505,8 +4480,8 @@ const normalizeServerImages = (value: unknown): ServerImageRecord[] => {
 
 const serverImageToProductImage = (image: ServerImageRecord): ProductImage => ({
   id: image.id,
-  name: image.id,
-  dataUrl: withServerImageStorageDirectory(image.url),
+  name: image.name,
+  dataUrl: image.url,
   size: image.size,
   type: image.type,
   createdAt: image.createdAt,
@@ -4518,12 +4493,12 @@ const productImageToServerImage = (
   image: ProductImage,
   field: ProductImageField,
 ): ServerImageRecord | null => {
-  const normalizedUrl = withoutServerImageStorageDirectory(image.dataUrl);
-  const match = normalizedUrl.match(/^\/api\/local-products\/images\/([^/?#]+)(?:[?#].*)?$/);
+  const match = image.dataUrl.match(/^\/api\/local-products\/images\/([^/?#]+)$/);
   if (!match) return null;
   return {
     id: image.id,
-    url: normalizedUrl,
+    name: image.name,
+    url: image.dataUrl,
     size: image.size,
     type: image.type,
     createdAt: image.createdAt,
@@ -4576,26 +4551,15 @@ const normalizeProductFields = (
       .map(serverImageToProductImage),
     posters: serverImages
       .filter((image) => image.field === "posters")
-      .map((image): ProductPosterRecord => {
-        const storedPoster = Array.isArray(record.posters)
-          ? record.posters.find((poster) =>
-            Boolean(poster) && typeof poster === "object" &&
-            (poster as Record<string, unknown>).id === image.id,
-          ) as Record<string, unknown> | undefined
-          : undefined;
-        return {
-          id: image.id,
-          fileName: image.id,
-          posterName:
-            typeof storedPoster?.posterName === "string"
-              ? storedPoster.posterName
-              : image.id,
-          url: withServerImageStorageDirectory(image.url),
-          publicId: `server:${image.id}`,
-          version: 0,
-          createdAt: image.createdAt,
-        };
-      }),
+      .map((image): ProductPosterRecord => ({
+        id: image.id,
+        fileName: image.id,
+        posterName: image.name,
+        url: image.url,
+        publicId: `server:${image.id}`,
+        version: 0,
+        createdAt: image.createdAt,
+      })),
     isDone,
     doneAt: typeof record.doneAt === "string" ? record.doneAt : "",
     createdAt:
@@ -5114,102 +5078,17 @@ const normalizeImageExtension = (image: Pick<ProductImage, "type" | "name">): st
   return fromName || "img";
 };
 
-const getProductImageSource = (
-  image: Pick<ProductImage, "id" | "dataUrl">,
-): string => {
-  const isServerImageId =
-    /^[a-f0-9]{24}-\\d+\\.(?:jpe?g|png|webp|gif|avif)$/i.test(image.id) ||
-    /^[a-f0-9-]{36}\\.(?:jpe?g|png|webp|gif|avif)$/i.test(image.id);
-
-  if (isServerImageId || image.dataUrl.startsWith("/api/local-products/images/")) {
-    return withServerImageStorageDirectory(
-      `/api/local-products/images/${encodeURIComponent(image.id)}`,
-    );
-  }
-
-  return image.dataUrl;
-};
-
-type ServerImageUiVariant =
-  | "tiny"
-  | "thumb"
-  | "card"
-  | "preview"
-  | "album";
-
-const SERVER_IMAGE_UI_VARIANTS: ReadonlyArray<{
-  name: ServerImageUiVariant;
-  maxWidth: number;
-}> = [
-  { name: "tiny", maxWidth: 96 },
-  { name: "thumb", maxWidth: 240 },
-  { name: "card", maxWidth: 480 },
-  { name: "preview", maxWidth: 640 },
-  { name: "album", maxWidth: 1280 },
-];
-
-const getServerImageUiVariant = (requestedWidth: number): ServerImageUiVariant => {
-  const safeWidth = Number.isFinite(requestedWidth)
-    ? Math.max(1, requestedWidth)
-    : 640;
-
-  return (
-    SERVER_IMAGE_UI_VARIANTS.find((variant) => safeWidth <= variant.maxWidth)
-      ?.name ?? "album"
-  );
-};
-
 const createServerImageVariantUrl = (
-  sourceUrl: string,
-  variant: ServerImageUiVariant,
-): string => {
-  const resolvedSourceUrl = withServerImageStorageDirectory(sourceUrl);
-  if (!resolvedSourceUrl.startsWith("/api/local-products/images/")) {
-    return resolvedSourceUrl;
-  }
-
-  try {
-    const url = new URL(resolvedSourceUrl, "http://localhost");
-    url.searchParams.delete("transform");
-    url.searchParams.set("variant", variant);
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch {
-    return resolvedSourceUrl;
-  }
-};
-
-const createCloudinaryThumbnailUrl = (
   sourceUrl: string,
   requestedWidth = 640,
 ): string => {
-  const resolvedSourceUrl = withServerImageStorageDirectory(sourceUrl);
-  if (resolvedSourceUrl.startsWith("/api/local-products/images/")) {
-    return createServerImageVariantUrl(
-      resolvedSourceUrl,
-      getServerImageUiVariant(requestedWidth),
-    );
-  }
+  const match = sourceUrl.match(
+    /^\/api\/local-products\/images\/([a-f0-9-]+\.(?:jpg|jpeg|png|webp|gif|avif))$/iu,
+  );
+  if (!match) return "";
 
-  try {
-    const url = new URL(resolvedSourceUrl);
-    const uploadPathMarker = "/image/upload/";
-
-    if (
-      url.hostname !== "res.cloudinary.com" ||
-      !url.pathname.includes(uploadPathMarker)
-    ) {
-      return sourceUrl;
-    }
-
-    const width = Math.min(1920, Math.max(64, Math.round(requestedWidth)));
-    url.pathname = url.pathname.replace(
-      uploadPathMarker,
-      `${uploadPathMarker}f_auto,q_auto:good,c_limit,w_${width},dpr_auto/`,
-    );
-    return url.toString();
-  } catch {
-    return resolvedSourceUrl;
-  }
+  const variant = requestedWidth <= 240 ? "thumb" : "preview";
+  return `${sourceUrl}?variant=${variant}`;
 };
 
 const SYSTEM_IMAGE_INDEX_WIDTH = 4;
@@ -5377,8 +5256,7 @@ const getProductImageBlob = async (image: ProductImage): Promise<Blob> => {
     if (cached?.blob.size) {
       cacheImageBlobInMemory(cacheKey, cached.blob);
       if (cached.sourceUrl !== image.dataUrl) {
-        // Đồng bộ metadata cache ở nền; không để IndexedDB chặn Share Sheet.
-        void writeImageBlobCache(cacheKey, cached.blob, image.dataUrl).catch(
+        await writeImageBlobCache(cacheKey, cached.blob, image.dataUrl).catch(
           () => undefined,
         );
       }
@@ -5392,12 +5270,10 @@ const getProductImageBlob = async (image: ProductImage): Promise<Blob> => {
   if (activeRequest) return activeRequest;
 
   const request = fetchImageBlob(image.dataUrl)
-    .then((blob) => {
+    .then(async (blob) => {
       if (!isApiGuardClientLocked()) {
-        // RAM cache được cập nhật ngay; IndexedDB chạy nền để không kéo dài
-        // thời gian chuẩn bị File cho Native Share.
         cacheImageBlobInMemory(cacheKey, blob);
-        void writeImageBlobCache(cacheKey, blob, image.dataUrl).catch(
+        await writeImageBlobCache(cacheKey, blob, image.dataUrl).catch(
           () => undefined,
         );
       }
@@ -5664,9 +5540,7 @@ const schedulePrimaryImageClipboardCache = (images: ProductImage[]): void => {
   ) return;
 
   images.forEach((image) => {
-    // Server Images fetch their original Blob only on copy/share/download.
-    // Their in-page previews use the small thumb/preview URL variants instead.
-    if (!image.dataUrl.trim() || isUploadedProductImage(image)) return;
+    if (!image.dataUrl.trim()) return;
 
     const cacheKey = createImageBlobCacheKey(image);
     if (primaryImageClipboardPrefetchTasks.has(cacheKey)) return;
@@ -5718,8 +5592,7 @@ const createShareFiles = async (
 ): Promise<File[]> => {
   const files = new Array<File>(images.length);
   let nextIndex = 0;
-  // 6 worker giảm số lượt chờ cho album 7 ảnh, vẫn giới hạn tải đồng thời.
-  const workerCount = Math.min(6, images.length);
+  const workerCount = Math.min(3, images.length);
 
   const runWorker = async (): Promise<void> => {
     while (nextIndex < images.length) {
@@ -6045,8 +5918,8 @@ const uploadImageToServer = async (
   return {
     ...sourceImage,
     id: payload.image.id,
-    name: sourceImage.name || payload.image.id,
-    dataUrl: withServerImageStorageDirectory(payload.image.url),
+    name: sourceImage.name || payload.image.name,
+    dataUrl: payload.image.url,
     size: payload.image.size,
     type: payload.image.type,
     createdAt: sourceImage.createdAt || payload.image.createdAt,
@@ -6056,12 +5929,9 @@ const uploadImageToServer = async (
 };
 
 const deleteServerImageByUrl = async (url: string): Promise<void> => {
-  const match = url.match(/^\/api\/local-products\/images\/([^/?#]+)(?:[?#].*)?$/);
+  const match = url.match(/^\/api\/local-products\/images\/([^/?#]+)$/);
   if (!match) return;
-  const imageUrl = withServerImageStorageDirectory(
-    `/api/local-products/images/${encodeURIComponent(match[1])}`,
-  );
-  await fetch(imageUrl, {
+  await fetch(`/api/local-products/images/${encodeURIComponent(match[1])}`, {
     method: "DELETE",
     cache: "no-store",
   });
@@ -7825,6 +7695,67 @@ export default function LocalPage({
   }, []);
 
   const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [serverImageCacheBusy, setServerImageCacheBusy] = useState<boolean>(false);
+  const [serverImageCacheProgress, setServerImageCacheProgress] = useState<{
+    processed: number;
+    total: number;
+    state: string;
+  }>({ processed: 0, total: 0, state: "idle" });
+
+  const handleBuildServerImageVariants = useCallback(async (): Promise<void> => {
+    if (serverImageCacheBusy) return;
+    setServerImageCacheBusy(true);
+    try {
+      const startResponse = await fetch("/api/local-products/images/cache", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const startPayload: unknown = await startResponse.json();
+      if (!startResponse.ok || typeof startPayload !== "object" || startPayload === null || !("status" in startPayload)) {
+        const message = typeof startPayload === "object" && startPayload !== null && "message" in startPayload && typeof startPayload.message === "string"
+          ? startPayload.message
+          : "Không thể bắt đầu tạo variants ảnh.";
+        throw new Error(message);
+      }
+
+      let currentStatus = startPayload.status as { processed?: number; total?: number; state?: string };
+      setServerImageCacheProgress({
+        processed: currentStatus.processed ?? 0,
+        total: currentStatus.total ?? 0,
+        state: currentStatus.state ?? "running",
+      });
+
+      while (currentStatus.state === "running") {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 1200));
+        const statusResponse = await fetch("/api/local-products/images/cache", {
+          method: "GET",
+          cache: "no-store",
+        });
+        const statusPayload: unknown = await statusResponse.json();
+        if (!statusResponse.ok || typeof statusPayload !== "object" || statusPayload === null || !("status" in statusPayload)) {
+          throw new Error("Không thể đọc tiến độ tạo variants ảnh.");
+        }
+        currentStatus = statusPayload.status as { processed?: number; total?: number; state?: string };
+        setServerImageCacheProgress({
+          processed: currentStatus.processed ?? 0,
+          total: currentStatus.total ?? 0,
+          state: currentStatus.state ?? "running",
+        });
+      }
+
+      if (currentStatus.state === "completed") {
+        Toastify("Đã tạo variants cho toàn bộ ảnh trên server", 200);
+      } else if (currentStatus.state === "cancelled") {
+        Toastify("Đã dừng tạo variants ảnh", 300);
+      } else {
+        throw new Error("Quá trình tạo variants ảnh không hoàn tất.");
+      }
+    } catch (error) {
+      Toastify(error instanceof Error ? error.message : "Không thể tạo variants ảnh", 300);
+    } finally {
+      setServerImageCacheBusy(false);
+    }
+  }, [serverImageCacheBusy]);
   const viewProducts = useMemo(
     () =>
       products.filter(
@@ -7982,8 +7913,6 @@ export default function LocalPage({
     useState<"active" | "trash">("active");
   const [isLocalImageManagerBusy, setIsLocalImageManagerBusy] =
     useState<boolean>(false);
-  const [serverImageStorageDirectoryDraft, setServerImageStorageDirectoryDraft] =
-    useState<string>(() => loadServerImageStorageDirectory());
   const localImageArchiveLockRef = useRef<boolean>(false);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [questionProduct, setQuestionProduct] =
@@ -12605,6 +12534,7 @@ export default function LocalPage({
           ...currentProduct.serverImages,
           {
             id: posterRecord.id,
+            name: posterRecord.posterName,
             url: uploadedPoster.dataUrl,
             size: uploadedPoster.size,
             type: uploadedPoster.type,
@@ -12919,77 +12849,6 @@ export default function LocalPage({
   const cleanupUnattachedDraftImages = (): void => {
     // Server images are removed only after the product update is committed.
     // Legacy Cloudinary assets are deliberately left untouched. 
-  };
-
-  const saveServerImageStorageDirectory = async (): Promise<void> => {
-    if (!requestWriteAccess()) return;
-
-    const directory = serverImageStorageDirectoryDraft.trim();
-
-    if (!isAbsoluteServerImageDirectory(directory)) {
-      Toastify("Nhập đường dẫn tuyệt đối trên máy chạy Next.js, ví dụ D:/data", 450);
-      return;
-    }
-
-    try {
-      const response = await fetch("/api/local-products/images/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ directory }),
-        cache: "no-store",
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | { message?: string; error?: string }
-        | null;
-
-      if (!response.ok) {
-        throw new Error(
-          payload?.message || payload?.error || "Không thể lưu cấu hình kho ảnh trên máy chủ.",
-        );
-      }
-
-      window.localStorage.setItem(
-        SERVER_IMAGE_STORAGE_DIRECTORY_STORAGE_KEY,
-        directory,
-      );
-      Toastify("Đã lưu kho ảnh trên máy chủ. Mọi client có thể sử dụng chung.", 300);
-      window.location.reload();
-    } catch (error) {
-      Toastify(
-        error instanceof Error ? error.message : "Không thể lưu cấu hình kho ảnh trên máy chủ.",
-        500,
-      );
-    }
-  };
-
-  const clearServerImageStorageDirectory = async (): Promise<void> => {
-    if (!requestWriteAccess()) return;
-
-    try {
-      const response = await fetch("/api/local-products/images/config", {
-        method: "DELETE",
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as
-          | { message?: string; error?: string }
-          | null;
-        throw new Error(
-          payload?.message || payload?.error || "Không thể xóa cấu hình kho ảnh trên máy chủ.",
-        );
-      }
-
-      window.localStorage.removeItem(
-        SERVER_IMAGE_STORAGE_DIRECTORY_STORAGE_KEY,
-      );
-      Toastify("Đã xóa cấu hình kho ảnh trên máy chủ. File ảnh không bị xóa.", 300);
-      window.location.reload();
-    } catch (error) {
-      Toastify(
-        error instanceof Error ? error.message : "Không thể xóa cấu hình kho ảnh.",
-        500,
-      );
-    }
   };
 
   const closeModal = (): void => {
@@ -18444,12 +18303,10 @@ export default function LocalPage({
                 onDragEnd={resetDraftImageDrag}
               >
                 <img
-                  src={createCloudinaryThumbnailUrl(image.dataUrl, 200)}
+                  src={image.dataUrl}
                   alt={image.name}
                   width={1200}
                   height={1200}
-                  loading="lazy"
-                  decoding="async"
                   className="h-full w-full object-contain"
                 />
 
@@ -21125,6 +20982,23 @@ export default function LocalPage({
                 </button>
 
                 <button
+                  type="button"
+                  data-luxury-accent="cyan"
+                  title={serverImageCacheBusy
+                    ? `Đang tạo variants ảnh · ${serverImageCacheProgress.processed}/${serverImageCacheProgress.total}`
+                    : "Tạo sẵn variants ảnh cho ảnh trên server"}
+                  aria-label="Tạo variants ảnh trên server"
+                  disabled={serverImageCacheBusy}
+                  className={`${headerActionButtonBaseClassName} ${serverImageCacheBusy ? headerActiveButtonClassName : headerNeutralButtonClassName} disabled:cursor-wait disabled:opacity-70`}
+                  onClick={() => void handleBuildServerImageVariants()}
+                >
+                  <FiZap aria-hidden="true" className={iconClassName} />
+                  {serverImageCacheBusy
+                    ? `Variants ${serverImageCacheProgress.processed}/${serverImageCacheProgress.total}`
+                    : "Ảnh variants"}
+                </button>
+
+                <button
                   data-header-shortcut-action="clearDownloadedSession"
                   data-header-shortcut-key={headerShortcuts["clearDownloadedSession"] || ""}
                   aria-keyshortcuts={formatHeaderAriaShortcut(headerShortcuts["clearDownloadedSession"])}
@@ -21635,7 +21509,7 @@ export default function LocalPage({
                             <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden border border-white/[0.08] bg-black/30">
                               {product.images[0] ? (
                                 <img
-                                  src={createCloudinaryThumbnailUrl(
+                                  src={createServerImageVariantUrl(
                                     product.images[0].dataUrl,
                                     96,
                                   )}
@@ -22264,7 +22138,7 @@ export default function LocalPage({
                                   >
                                     {product.images[0] ? (
                                       <img
-                                        src={createCloudinaryThumbnailUrl(
+                                        src={createServerImageVariantUrl(
                                           product.images[0].dataUrl,
                                           480,
                                         )}
@@ -23049,7 +22923,7 @@ export default function LocalPage({
                             }}
                           >
                             <img
-                              src={withServerImageStorageDirectory(imageOverlayEditor.baseImageUrl)}
+                              src={imageOverlayEditor.baseImageUrl}
                               alt={imageOverlayEditor.baseImage.name}
                               draggable={false}
                               className="absolute inset-0 h-full w-full select-none object-fill"
@@ -25189,7 +25063,7 @@ export default function LocalPage({
                                           }
                                         >
                                           {assignedProduct?.images[0] ? (<img
-                                            src={createCloudinaryThumbnailUrl(
+                                            src={createServerImageVariantUrl(
                                               assignedProduct.images[0].dataUrl,
                                               240,
                                             )}
@@ -25365,7 +25239,7 @@ export default function LocalPage({
                                     }}
                                   >
                                     {product.images[0] ? (<img
-                                      src={createCloudinaryThumbnailUrl(
+                                      src={createServerImageVariantUrl(
                                         product.images[0].dataUrl,
                                         240,
                                       )}
@@ -26717,51 +26591,6 @@ export default function LocalPage({
 
                 {activeModal === "importExport" ? (
                   <section className="flex w-full flex-col gap-3">
-                    <article className="border border-cyan-300/25 bg-cyan-300/[0.045] p-3">
-                      <div className="min-w-0">
-                        <p className="text-[9px] font-black uppercase tracking-[0.08em] text-cyan-200/75">Server Images</p>
-                        <h3 className="mt-0.5 text-sm font-black text-white">Đường dẫn lưu ảnh trên ổ đĩa ngoài</h3>
-                        <p className="mt-1 text-[10px] leading-4 text-slate-400">
-                          Đường dẫn được lưu trong cấu hình riêng trên máy chạy Next.js, không ghi vào MongoDB hoặc .env. Nhập đường dẫn tuyệt đối trên laptop đang chạy server; các trình duyệt và Extension sẽ dùng chung kho ảnh.
-                        </p>
-                      </div>
-                      <label className="mt-3 grid gap-1.5">
-                        <span className="text-[10px] font-bold text-slate-200">Thư mục lưu ảnh</span>
-                        <input
-                          type="text"
-                          value={serverImageStorageDirectoryDraft}
-                          onChange={(event) => setServerImageStorageDirectoryDraft(event.target.value)}
-                          placeholder="E:/7Teck-Storage/server-images"
-                          spellCheck={false}
-                          autoComplete="off"
-                          className="min-h-10 w-full border border-white/15 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/60"
-                        />
-                      </label>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={saveServerImageStorageDirectory}
-                          disabled={!serverImageStorageDirectoryDraft.trim()}
-                          className="min-h-9 border border-cyan-300/35 bg-cyan-300/15 px-3 py-2 text-[10px] font-black text-cyan-100 transition hover:bg-cyan-300/25 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          Lưu đường dẫn
-                        </button>
-                        <button
-                          type="button"
-                          onClick={clearServerImageStorageDirectory}
-                          disabled={!loadServerImageStorageDirectory()}
-                          className="min-h-9 border border-rose-300/25 bg-rose-300/[0.05] px-3 py-2 text-[10px] font-black text-rose-100 transition hover:bg-rose-300/10 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          Xóa cấu hình
-                        </button>
-                      </div>
-                      <p className="mt-2 break-all text-[9px] leading-4 text-slate-500">
-                        {loadServerImageStorageDirectory()
-                          ? `Đường dẫn đã nhập trên thiết bị này: ${loadServerImageStorageDirectory()}`
-                          : "Thiết bị này chưa ghi nhớ đường dẫn. Backend vẫn sử dụng cấu hình kho ảnh dùng chung trên máy chủ."}
-                      </p>
-                    </article>
-
 
                     <article className="relative overflow-hidden rounded-md border border-amber-200/45 bg-[linear-gradient(135deg,rgba(251,191,36,0.2),rgba(245,158,11,0.08)_55%,rgba(15,23,42,0.9))] p-3 shadow-[0_18px_50px_rgba(245,158,11,0.1)] lg:p-4">
                       <div className="absolute inset-y-0 left-0 w-1 bg-amber-300" />
@@ -27018,7 +26847,7 @@ export default function LocalPage({
                           }
                         >
                           {selectedAssignedSlot.product.images[0] ? (<img
-                            src={createCloudinaryThumbnailUrl(
+                            src={createServerImageVariantUrl(
                               selectedAssignedSlot.product.images[0].dataUrl,
                               320,
                             )}
@@ -27064,7 +26893,7 @@ export default function LocalPage({
                                     })
                                   }
                                 > <img
-                                    src={createCloudinaryThumbnailUrl(
+                                    src={createServerImageVariantUrl(
                                       image.dataUrl,
                                       240,
                                     )}
@@ -27400,8 +27229,8 @@ export default function LocalPage({
                               aria-label="Mở ảnh toàn màn hình"
                             >
                               <img
-                                src={createCloudinaryThumbnailUrl(
-                                  getProductImageSource(selectedAlbumImage),
+                                src={createServerImageVariantUrl(
+                                  selectedAlbumImage.dataUrl,
                                   1280,
                                 )}
                                 alt={selectedAlbumImage.name}
@@ -27487,8 +27316,8 @@ export default function LocalPage({
                                         title={`${internal ? "Ảnh nội bộ" : "Ảnh chính"} ${index + 1}`}
                                       >
                                         <img
-                                          src={createCloudinaryThumbnailUrl(getProductImageSource(image), 240)}
-                                          alt={`Ảnh ${index + 1}`}
+                                          src={createServerImageVariantUrl(image.dataUrl, 240)}
+                                          alt={image.name}
                                           width={240}
                                           height={240}
                                           loading="lazy"
@@ -27566,8 +27395,8 @@ export default function LocalPage({
                   onTouchCancel={handleAlbumTouchEnd}
                 >
                   <img
-                    src={getProductImageSource(albumImages[albumLightboxIndex])}
-                    alt={`Ảnh ${albumLightboxIndex + 1}`}
+                    src={albumImages[albumLightboxIndex].dataUrl}
+                    alt={albumImages[albumLightboxIndex].name}
                     draggable={false}
                     loading="eager"
                     decoding="async"
@@ -28017,7 +27846,7 @@ export default function LocalPage({
                     <div className="flex min-h-[34dvh] min-w-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/35 p-2 lg:min-h-0">
                       {currentPostQueueProduct.images[0]?.dataUrl ? (
                         <img
-                          src={createCloudinaryThumbnailUrl(currentPostQueueProduct.images[0].dataUrl, 1280)}
+                          src={createServerImageVariantUrl(currentPostQueueProduct.images[0].dataUrl, 1280)}
                           alt={currentPostQueueProduct.name}
                           width={1280}
                           height={1280}

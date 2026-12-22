@@ -30,6 +30,7 @@ type StoredServerImageConfig = {
 
 const CONFIG_DIRECTORY = path.join(homedir(), ".7teck");
 const CONFIG_FILE = path.join(CONFIG_DIRECTORY, "server-image-storage.json");
+let cachedStorageDirectory: string | null | undefined;
 
 const isNodeErrorCode = (error: unknown, code: string): boolean =>
   Boolean(
@@ -88,6 +89,8 @@ const resolveStorageDirectory = (value: unknown): string => {
 };
 
 const readStoredStorageDirectory = async (): Promise<string | null> => {
+  if (cachedStorageDirectory !== undefined) return cachedStorageDirectory;
+
   try {
     const content = await readFile(CONFIG_FILE, "utf8");
     const parsed: unknown = JSON.parse(content);
@@ -104,9 +107,13 @@ const readStoredStorageDirectory = async (): Promise<string | null> => {
       );
     }
 
-    return resolveStorageDirectory(parsed.directory);
+    cachedStorageDirectory = resolveStorageDirectory(parsed.directory);
+    return cachedStorageDirectory;
   } catch (error) {
-    if (isNodeErrorCode(error, "ENOENT")) return null;
+    if (isNodeErrorCode(error, "ENOENT")) {
+      cachedStorageDirectory = null;
+      return null;
+    }
     if (error instanceof ServerImageStorageError) throw error;
     if (error instanceof SyntaxError) {
       throw new ServerImageStorageError(
@@ -132,6 +139,7 @@ const persistStorageDirectory = async (directory: string): Promise<void> => {
       flag: "wx",
     });
     await rename(temporaryFile, CONFIG_FILE);
+    cachedStorageDirectory = directory;
   } catch (error) {
     await unlink(temporaryFile).catch(() => undefined);
 
@@ -210,6 +218,26 @@ export const ensureServerImageStorageDirectory = async (
   return directory;
 };
 
+/** Returns the configured shared image directory without accepting client paths. */
+export const getServerImageStorageDirectory = async (): Promise<string> => {
+  const directory = await readStoredStorageDirectory();
+  if (!directory) {
+    throw new ServerImageStorageError(
+      "Chưa cấu hình thư mục ảnh trên máy chủ. Hãy lưu đường dẫn D:/data trong phần cài đặt LocalPage.",
+    );
+  }
+
+  try {
+    await access(directory);
+  } catch {
+    throw new ServerImageStorageError(
+      "Không thể truy cập thư mục ảnh đã cấu hình. Hãy kiểm tra ổ D:.",
+    );
+  }
+
+  return directory;
+};
+
 /** Explicit server-side configuration setter for the LocalPage config API. */
 export const setServerImageStorageDirectory = async (
   value: unknown,
@@ -225,6 +253,7 @@ export const clearServerImageStorageDirectory = async (): Promise<void> => {
   await unlink(CONFIG_FILE).catch((error: unknown) => {
     if (!isNodeErrorCode(error, "ENOENT")) throw error;
   });
+  cachedStorageDirectory = null;
 };
 
 const getStoredFileName = (image: ServerImageFileReference): string | null => {
