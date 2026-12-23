@@ -1,5 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readdir, rename, stat, unlink, writeFile, readFile } from "node:fs/promises";
+import {
+  access,
+  copyFile,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+  readFile,
+} from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { getServerImageStorageDirectory } from "@/lib/server-images";
@@ -55,7 +66,14 @@ type CacheRuntime = {
 };
 
 const RUNTIME_KEY = "__7TECK_SERVER_IMAGE_CACHE_RUNTIME__";
-const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]);
+const IMAGE_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".gif",
+  ".avif",
+]);
 const MANIFEST_FILE = "manifest.json";
 const PERSIST_EVERY = 10;
 
@@ -101,20 +119,44 @@ const getManifestPath = (rootDirectory: string): string =>
   path.join(getVariantDirectory(rootDirectory), MANIFEST_FILE);
 
 const isMissingFile = (error: unknown): boolean =>
-  Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOENT");
+  Boolean(
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    error.code === "ENOENT",
+  );
+
+const isAlreadyExists = (error: unknown): boolean =>
+  Boolean(
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    error.code === "EEXIST",
+  );
 
 const isInside = (parent: string, child: string): boolean => {
   const relative = path.relative(parent, child);
-  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
+  return (
+    relative === "" ||
+    (!relative.startsWith(`..${path.sep}`) &&
+      relative !== ".." &&
+      !path.isAbsolute(relative))
+  );
 };
 
-const saveManifest = async (rootDirectory: string, manifest: CacheManifest): Promise<void> => {
+const saveManifest = async (
+  rootDirectory: string,
+  manifest: CacheManifest,
+): Promise<void> => {
   const directory = getVariantDirectory(rootDirectory);
   await mkdir(directory, { recursive: true });
   const target = getManifestPath(rootDirectory);
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, JSON.stringify(manifest), { encoding: "utf8", flag: "wx" });
+    await writeFile(temporary, JSON.stringify(manifest), {
+      encoding: "utf8",
+      flag: "wx",
+    });
     await rename(temporary, target);
   } finally {
     await unlink(temporary).catch(() => undefined);
@@ -123,23 +165,34 @@ const saveManifest = async (rootDirectory: string, manifest: CacheManifest): Pro
 
 const loadManifest = async (rootDirectory: string): Promise<CacheManifest> => {
   const runtime = getRuntime();
-  if (runtime.manifest && runtime.manifestDirectory === rootDirectory) return runtime.manifest;
+  if (runtime.manifest && runtime.manifestDirectory === rootDirectory)
+    return runtime.manifest;
 
   try {
     const raw = await readFile(getManifestPath(rootDirectory), "utf8");
     const parsed: unknown = JSON.parse(raw);
     if (
-      typeof parsed !== "object" || parsed === null ||
-      !("version" in parsed) || parsed.version !== 1 ||
-      !("entries" in parsed) || typeof parsed.entries !== "object" || parsed.entries === null ||
-      !("ids" in parsed) || typeof parsed.ids !== "object" || parsed.ids === null
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("version" in parsed) ||
+      parsed.version !== 1 ||
+      !("entries" in parsed) ||
+      typeof parsed.entries !== "object" ||
+      parsed.entries === null ||
+      !("ids" in parsed) ||
+      typeof parsed.ids !== "object" ||
+      parsed.ids === null
     ) {
-      throw new Error("Manifest cache ảnh không hợp lệ. Hãy chạy Image Cache Manager để tạo lại.");
+      throw new Error(
+        "Manifest cache ảnh không hợp lệ. Hãy chạy Image Cache Manager để tạo lại.",
+      );
     }
     runtime.manifest = parsed as CacheManifest;
   } catch (error) {
     if (isMissingFile(error)) {
-      throw new Error("Chưa có manifest cache. Hãy chạy Image Cache Manager một lần.");
+      throw new Error(
+        "Chưa có manifest cache. Hãy chạy Image Cache Manager một lần.",
+      );
     }
     throw error;
   }
@@ -152,12 +205,20 @@ const collectImageFiles = async (rootDirectory: string): Promise<string[]> => {
   const visit = async (directory: string): Promise<void> => {
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === ".variants" || entry.name === "$RECYCLE.BIN" || entry.name === "System Volume Information") continue;
+      if (
+        entry.name === ".variants" ||
+        entry.name === "$RECYCLE.BIN" ||
+        entry.name === "System Volume Information"
+      )
+        continue;
       const fullPath = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         await visit(fullPath);
-      } else if (entry.isFile() && IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+      } else if (
+        entry.isFile() &&
+        IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())
+      ) {
         results.push(fullPath);
       }
     }
@@ -170,9 +231,16 @@ const createVariantFile = async (
   sourcePath: string,
   rootDirectory: string,
   relativePath: string,
+  sourceSize: number,
+  sourceMtimeMs: number,
   variant: ServerImageCacheVariant,
-): Promise<{ fileName: string; bytes: number }> => {
-  const hash = createHash("sha256").update(relativePath.toLowerCase()).digest("hex").slice(0, 20);
+): Promise<{ fileName: string; bytes: number; reused: boolean }> => {
+  // Include the source version in the name so changed originals create new files
+  // instead of replacing previously generated cache files.
+  const hash = createHash("sha256")
+    .update(`${relativePath.toLowerCase()}\0${sourceSize}\0${sourceMtimeMs}`)
+    .digest("hex")
+    .slice(0, 20);
   const fileName = `${hash}.${variant}.webp`;
   const outputDirectory = getVariantDirectory(rootDirectory);
   const outputPath = path.join(outputDirectory, fileName);
@@ -180,6 +248,13 @@ const createVariantFile = async (
   await mkdir(outputDirectory, { recursive: true });
 
   try {
+    try {
+      const existingStats = await stat(outputPath);
+      return { fileName, bytes: existingStats.size, reused: true };
+    } catch (error) {
+      if (!isMissingFile(error)) throw error;
+    }
+
     const dimensions = SERVER_IMAGE_CACHE_VARIANTS[variant];
     await sharp(sourcePath)
       .rotate()
@@ -191,34 +266,22 @@ const createVariantFile = async (
       })
       .webp({ quality: 80, effort: 4 })
       .toFile(temporaryPath);
-    await rename(temporaryPath, outputPath);
+
+    // COPYFILE_EXCL guarantees that an existing cache file is never overwritten.
+    try {
+      await copyFile(temporaryPath, outputPath, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (!isAlreadyExists(error)) throw error;
+      const existingStats = await stat(outputPath);
+      return { fileName, bytes: existingStats.size, reused: true };
+    }
+
     const outputStats = await stat(outputPath);
-    return { fileName, bytes: outputStats.size };
+    return { fileName, bytes: outputStats.size, reused: false };
   } finally {
+    // Only temporary work files are cleaned up; published cache files are append-only.
     await unlink(temporaryPath).catch(() => undefined);
   }
-};
-
-const cleanupLegacyPresetFiles = async (rootDirectory: string): Promise<void> => {
-  const variantDirectory = getVariantDirectory(rootDirectory);
-  const entries = await readdir(variantDirectory, { withFileTypes: true }).catch(
-    (error: unknown) => {
-      if (isMissingFile(error)) return [];
-      throw error;
-    },
-  );
-
-  await Promise.all(
-    entries.flatMap((entry) => {
-      if (
-        !entry.isFile() ||
-        !/^[a-f0-9-]+\.(?:tiny|thumb|card|preview|album)\.webp$/i.test(entry.name)
-      ) {
-        return [];
-      }
-      return [unlink(path.join(variantDirectory, entry.name)).catch(() => undefined)];
-    }),
-  );
 };
 
 const createManifest = (): CacheManifest => ({
@@ -232,15 +295,16 @@ const warmup = async (rootDirectory: string): Promise<void> => {
   const runtime = getRuntime();
   const status = runtime.status;
   const previousManifest = await loadManifest(rootDirectory).catch(() => null);
-  const manifest = createManifest();
+  // Preserve existing manifest entries. Warmup is additive and never removes cache records.
+  const manifest: CacheManifest = previousManifest
+    ? {
+        ...previousManifest,
+        entries: { ...previousManifest.entries },
+        ids: { ...previousManifest.ids },
+      }
+    : createManifest();
 
   try {
-    // Publish an empty manifest before scanning so concurrent variant requests
-    // never race against a manifest file that has not been created yet.
-    runtime.manifest = manifest;
-    runtime.manifestDirectory = rootDirectory;
-    await saveManifest(rootDirectory, manifest);
-
     const files = await collectImageFiles(rootDirectory);
     status.total = files.length;
     status.scanned = files.length;
@@ -263,21 +327,39 @@ const warmup = async (rootDirectory: string): Promise<void> => {
           existing !== null &&
           existing.sourceSize === sourceStats.size &&
           existing.sourceMtimeMs === sourceStats.mtimeMs &&
-          await areVariantsPresent(rootDirectory, existing.variants);
+          (await areVariantsPresent(rootDirectory, existing.variants));
 
-        const entry: ManifestEntry = isFresh && existing
-          ? existing
-          : { relativePath, sourceSize: sourceStats.size, sourceMtimeMs: sourceStats.mtimeMs, variants: {} };
+        const entry: ManifestEntry =
+          isFresh && existing
+            ? existing
+            : {
+                relativePath,
+                sourceSize: sourceStats.size,
+                sourceMtimeMs: sourceStats.mtimeMs,
+                variants: {},
+              };
 
         if (isFresh) {
           status.reused += Object.keys(entry.variants).length;
         } else {
-          for (const variant of Object.keys(SERVER_IMAGE_CACHE_VARIANTS) as ServerImageCacheVariant[]) {
+          for (const variant of Object.keys(
+            SERVER_IMAGE_CACHE_VARIANTS,
+          ) as ServerImageCacheVariant[]) {
             if (runtime.cancelRequested) break;
-            const generated = await createVariantFile(sourcePath, rootDirectory, relativePath, variant);
+            const generated = await createVariantFile(
+              sourcePath,
+              rootDirectory,
+              relativePath,
+              sourceStats.size,
+              sourceStats.mtimeMs,
+              variant,
+            );
             entry.variants[variant] = generated.fileName;
-            status.generated += 1;
-            status.bytesWritten += generated.bytes;
+            if (generated.reused) status.reused += 1;
+            else {
+              status.generated += 1;
+              status.bytesWritten += generated.bytes;
+            }
           }
         }
 
@@ -297,7 +379,6 @@ const warmup = async (rootDirectory: string): Promise<void> => {
       }
     }
 
-    await cleanupLegacyPresetFiles(rootDirectory);
     manifest.updatedAt = new Date().toISOString();
     await saveManifest(rootDirectory, manifest);
     runtime.manifest = manifest;
@@ -305,7 +386,8 @@ const warmup = async (rootDirectory: string): Promise<void> => {
     status.state = runtime.cancelRequested ? "cancelled" : "completed";
   } catch (error) {
     status.state = "failed";
-    status.error = error instanceof Error ? error.message : "Không thể tạo cache ảnh.";
+    status.error =
+      error instanceof Error ? error.message : "Không thể tạo cache ảnh.";
   } finally {
     status.currentFile = "";
     status.completedAt = new Date().toISOString();
@@ -318,7 +400,9 @@ const areVariantsPresent = async (
   rootDirectory: string,
   variants: VariantFiles,
 ): Promise<boolean> => {
-  const required = Object.keys(SERVER_IMAGE_CACHE_VARIANTS) as ServerImageCacheVariant[];
+  const required = Object.keys(
+    SERVER_IMAGE_CACHE_VARIANTS,
+  ) as ServerImageCacheVariant[];
   for (const variant of required) {
     const fileName = variants[variant];
     if (!fileName) return false;
@@ -331,23 +415,24 @@ const areVariantsPresent = async (
   return true;
 };
 
-export const startServerImageCacheWarmup = async (): Promise<ImageCacheJobStatus> => {
-  const runtime = getRuntime();
-  if (runtime.running) return { ...runtime.status };
+export const startServerImageCacheWarmup =
+  async (): Promise<ImageCacheJobStatus> => {
+    const runtime = getRuntime();
+    if (runtime.running) return { ...runtime.status };
 
-  const rootDirectory = await getServerImageStorageDirectory();
-  await access(rootDirectory);
-  runtime.running = true;
-  runtime.cancelRequested = false;
-  runtime.status = {
-    ...createIdleStatus(),
-    state: "running",
-    rootDirectory,
-    startedAt: new Date().toISOString(),
+    const rootDirectory = await getServerImageStorageDirectory();
+    await access(rootDirectory);
+    runtime.running = true;
+    runtime.cancelRequested = false;
+    runtime.status = {
+      ...createIdleStatus(),
+      state: "running",
+      rootDirectory,
+      startedAt: new Date().toISOString(),
+    };
+    void warmup(rootDirectory);
+    return { ...runtime.status };
   };
-  void warmup(rootDirectory);
-  return { ...runtime.status };
-};
 
 export const getServerImageCacheStatus = (): ImageCacheJobStatus => ({
   ...getRuntime().status,
@@ -365,7 +450,10 @@ export const cacheServerImageFile = async (imageId: string): Promise<void> => {
 
   const rootDirectory = await getServerImageStorageDirectory();
   const sourcePath = path.resolve(rootDirectory, imageId);
-  if (!isInside(rootDirectory, sourcePath) || path.dirname(sourcePath) !== rootDirectory) {
+  if (
+    !isInside(rootDirectory, sourcePath) ||
+    path.dirname(sourcePath) !== rootDirectory
+  ) {
     throw new Error("Đường dẫn ảnh server không hợp lệ.");
   }
 
@@ -373,7 +461,10 @@ export const cacheServerImageFile = async (imageId: string): Promise<void> => {
   const relativePath = path.basename(sourcePath);
   const runtime = getRuntime();
   const manifest = await loadManifest(rootDirectory).catch((error: unknown) => {
-    if (error instanceof Error && error.message.startsWith("Chưa có manifest cache")) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("Chưa có manifest cache")
+    ) {
       return createManifest();
     }
     throw error;
@@ -385,8 +476,17 @@ export const cacheServerImageFile = async (imageId: string): Promise<void> => {
     variants: {},
   };
 
-  for (const variant of Object.keys(SERVER_IMAGE_CACHE_VARIANTS) as ServerImageCacheVariant[]) {
-    const generated = await createVariantFile(sourcePath, rootDirectory, relativePath, variant);
+  for (const variant of Object.keys(
+    SERVER_IMAGE_CACHE_VARIANTS,
+  ) as ServerImageCacheVariant[]) {
+    const generated = await createVariantFile(
+      sourcePath,
+      rootDirectory,
+      relativePath,
+      sourceStats.size,
+      sourceStats.mtimeMs,
+      variant,
+    );
     entry.variants[variant] = generated.fileName;
   }
 
@@ -423,7 +523,10 @@ export const resolveCachedServerImageVariant = async (
     throw new Error("Ảnh đang chờ tạo variants hoặc cache chưa sẵn sàng.");
   }
 
-  const variantPath = path.resolve(getVariantDirectory(rootDirectory), fileName);
+  const variantPath = path.resolve(
+    getVariantDirectory(rootDirectory),
+    fileName,
+  );
   if (!isInside(getVariantDirectory(rootDirectory), variantPath)) {
     throw new Error("Đường dẫn cache không hợp lệ.");
   }
@@ -431,39 +534,11 @@ export const resolveCachedServerImageVariant = async (
   return variantPath;
 };
 
-export const invalidateServerImageCacheManifest = async (imageId: string): Promise<void> => {
-  const runtime = getRuntime();
-  let rootDirectory: string;
-  try {
-    rootDirectory = await getServerImageStorageDirectory();
-  } catch {
-    return;
-  }
-  let manifest: CacheManifest;
-  try {
-    manifest = await loadManifest(rootDirectory);
-  } catch {
-    return;
-  }
-
-  const relativePath = manifest.ids[imageId];
-  if (!relativePath) return;
-  const entry = manifest.entries[relativePath];
-  if (entry) {
-    await Promise.all(
-      Object.values(entry.variants).flatMap((fileName) =>
-        typeof fileName === "string"
-          ? [unlink(path.join(getVariantDirectory(rootDirectory), fileName)).catch(() => undefined)]
-          : [],
-      ),
-    );
-  }
-  delete manifest.entries[relativePath];
-  delete manifest.ids[imageId];
-  manifest.updatedAt = new Date().toISOString();
-  await saveManifest(rootDirectory, manifest);
-  runtime.manifest = manifest;
-  runtime.manifestDirectory = rootDirectory;
+export const invalidateServerImageCacheManifest = async (
+  _imageId: string,
+): Promise<void> => {
+  // Cache storage is intentionally append-only. Image deletion must not remove
+  // cached variants or manifest records; the owner manages cache cleanup manually.
 };
 
 export const preloadServerImageCacheManifest = async (): Promise<void> => {
