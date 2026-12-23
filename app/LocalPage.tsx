@@ -5355,11 +5355,26 @@ const canNativeShareData = (
   }
 };
 
+const getOriginalShareImageSourceUrl = (image: ProductImage): string => {
+  const sourceUrl = image.dataUrl.trim();
+  const match = sourceUrl.match(
+    /^(https?:\/\/[^/]+)?(\/api\/local-products\/images\/[^/?#]+)(?:[?#].*)?$/iu,
+  );
+
+  // Share Sheet always receives the original file endpoint, never a transformed variant.
+  return match ? `${match[1] ?? ""}${match[2]}` : sourceUrl;
+};
+
 const imageToShareFile = async (
   image: ProductImage,
   fileName: string,
 ): Promise<File> => {
-  const blob = await getProductImageBlob(image);
+  // Use the exact-key cache path. The legacy compatibility reader scans the
+  // entire IndexedDB store and is unnecessary for newly normalized server images.
+  const blob = await getCachedProductImageBlob({
+    ...image,
+    dataUrl: getOriginalShareImageSourceUrl(image),
+  });
   const fallbackType = image.type || "image/jpeg";
 
   return new File([blob], fileName || "sanpham.jpg", {
