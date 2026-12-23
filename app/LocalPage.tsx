@@ -22069,7 +22069,7 @@ export default function LocalPage({
                   }) => (
                     <div
                       ref={gridRef}
-                      className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 lg:[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]"
+                      className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2"
                     >
                       {renderSegments.map((segment) => (
                         <Fragment key={`${segment.startIndex}-${segment.endIndex}`}>
