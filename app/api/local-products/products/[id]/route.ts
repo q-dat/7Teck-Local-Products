@@ -50,15 +50,27 @@ export async function PUT(request: Request, context: RouteContext) {
 
         if (!previousProduct) throw new Error("Không tìm thấy sản phẩm");
 
+        const previousServerImages = Array.isArray(previousProduct.serverImages)
+          ? previousProduct.serverImages
+          : [];
+        const mergedServerImages = new Map(
+          previousServerImages.map((image) => [image.id, image] as const),
+        );
+        for (const image of product.serverImages) {
+          mergedServerImages.set(image.id, image);
+        }
+        const retainedServerImages = Array.from(mergedServerImages.values());
+
         await ProductModel.replaceOne(
           { _id: mongoId },
           {
             ...product,
-            // Keep the legacy Cloudinary fields exactly as stored. They are
-            // read-only compatibility data and are never part of this flow.
+            // Keep legacy Cloudinary data unchanged and never infer image deletion
+            // from an incomplete client payload.
             images: previousProduct.images ?? [],
             internalImages: previousProduct.internalImages ?? [],
             posters: previousProduct.posters ?? [],
+            serverImages: retainedServerImages,
             serverImageSequence: Math.max(
               Number(previousProduct.serverImageSequence) || 0,
               (Array.isArray(product.serverImages)
@@ -79,42 +91,19 @@ export async function PUT(request: Request, context: RouteContext) {
           },
         );
 
-        return previousProduct;
+        return { ...previousProduct, serverImages: retainedServerImages };
       },
     );
 
-    const previousServerImages: Array<{ id?: unknown; url?: unknown }> =
-      Array.isArray(previous.serverImages)
-        ? (previous.serverImages as Array<{ id?: unknown; url?: unknown }>)
-        : [];
-    const nextImageUrls = new Set(
-      Array.isArray(product.serverImages)
-        ? product.serverImages.map((image) => image.url)
-        : [],
-    );
-    const removedServerImages = previousServerImages.filter(
-      (image) =>
-        typeof image.url === "string" && !nextImageUrls.has(image.url),
-    );
-    await Promise.all(
-      removedServerImages.flatMap((image) => {
-        const candidate =
-          typeof image.id === "string"
-            ? image.id
-            : typeof image.url === "string"
-              ? image.url.split("/").pop()?.split("?")[0] ?? ""
-              : "";
-        return candidate ? [invalidateServerImageCacheManifest(candidate)] : [];
-      }),
-    );
-    await deleteServerImageFiles(
-      removedServerImages,
-      request.headers.get("x-local-image-directory"),
-    );
-
+    // Product updates are additive for server images. Removing image records or
+    // files requires a separate, explicit deletion action.
     return jsonNoStore({
       ok: true,
-      product: serializeProductRecord({ ...product, _id: mongoId }),
+      product: serializeProductRecord({
+        ...product,
+        serverImages: previous.serverImages,
+        _id: mongoId,
+      }),
       syncVersion,
     });
   } catch (error) {
