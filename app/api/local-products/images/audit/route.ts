@@ -14,7 +14,8 @@ const SERVER_IMAGE_FILE_PATTERN =
 const isSameOrigin = (request: Request): boolean => {
   const origin = request.headers.get("origin");
   if (!origin) {
-    return request.headers.get("sec-fetch-site") === "same-origin";
+    const fetchSite = request.headers.get("sec-fetch-site");
+    return fetchSite === null || fetchSite === "none" || fetchSite === "same-origin";
   }
 
   try {
