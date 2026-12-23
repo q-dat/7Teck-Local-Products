@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SERVER_IMAGE_FILE_PATTERN =
-  /^[a-f0-9]{24}-\\d{3,}\\.(?:jpg|jpeg|png|webp|gif|avif)$/i;
+  /^[a-f0-9]{24}-\d{3,}\.(?:jpg|jpeg|png|webp|gif|avif)$/i;
 
 const isSameOrigin = (request: Request): boolean => {
   const origin = request.headers.get("origin");
