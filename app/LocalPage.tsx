@@ -5186,26 +5186,9 @@ const getCachedProductImageBlob = async (image: ProductImage): Promise<Blob> => 
     // IndexedDB không khả dụng thì vẫn cho phép lấy ảnh trực tiếp từ CDN.
   }
 
-  // Nếu Sync đang tải ảnh này, dùng chung tác vụ thay vì tạo request thứ hai.
-  const pendingClipboardPrefetch = primaryImageClipboardPrefetchTasks.get(cacheKey);
-  if (pendingClipboardPrefetch) {
-    try {
-      await pendingClipboardPrefetch;
-    } catch {
-      // Prefetch thất bại không được chặn copy; CDN fallback sẽ xử lý tiếp.
-    }
-
-    if (isApiGuardClientLocked()) {
-      throw new DOMException("Clipboard bị khóa", "AbortError");
-    }
-
-    const prefetchedRecord = await readImageBlobCache(cacheKey).catch(() => null);
-    if (prefetchedRecord?.blob.size) {
-      cacheImageBlobInMemory(cacheKey, prefetchedRecord.blob);
-      return prefetchedRecord.blob;
-    }
-  }
-
+  // Do not wait for the serial IndexedDB prefetch queue on the interactive
+  // share path. A running fetch is still reused below; a completed prefetch
+  // has already populated the memory cache checked above.
   // Dùng chung request tải ảnh với các luồng share/download đang chạy.
   const activeImageRequest = imageBlobRequests.get(cacheKey);
   if (activeImageRequest) {
@@ -5256,7 +5239,7 @@ const getProductImageBlob = async (image: ProductImage): Promise<Blob> => {
     if (cached?.blob.size) {
       cacheImageBlobInMemory(cacheKey, cached.blob);
       if (cached.sourceUrl !== image.dataUrl) {
-        await writeImageBlobCache(cacheKey, cached.blob, image.dataUrl).catch(
+        void writeImageBlobCache(cacheKey, cached.blob, image.dataUrl).catch(
           () => undefined,
         );
       }
@@ -5270,10 +5253,13 @@ const getProductImageBlob = async (image: ProductImage): Promise<Blob> => {
   if (activeRequest) return activeRequest;
 
   const request = fetchImageBlob(image.dataUrl)
-    .then(async (blob) => {
+    .then((blob) => {
       if (!isApiGuardClientLocked()) {
         cacheImageBlobInMemory(cacheKey, blob);
-        await writeImageBlobCache(cacheKey, blob, image.dataUrl).catch(
+
+        // IndexedDB is persistence-only here; downloads can start as soon as
+        // the Blob is ready instead of waiting for the storage transaction.
+        void writeImageBlobCache(cacheKey, blob, image.dataUrl).catch(
           () => undefined,
         );
       }
