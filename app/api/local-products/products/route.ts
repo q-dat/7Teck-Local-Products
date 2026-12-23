@@ -123,6 +123,15 @@ export async function PUT(request: Request) {
           const existing = previousById.get(mongoId);
 
           if (product.legacyId) legacyIdMap[product.legacyId] = mongoId;
+          const existingServerImages = Array.isArray(existing?.serverImages)
+            ? (existing.serverImages as typeof product.data.serverImages)
+            : [];
+          const mergedServerImages = new Map(
+            existingServerImages.map((image) => [image.id, image] as const),
+          );
+          for (const image of product.data.serverImages) {
+            mergedServerImages.set(image.id, image);
+          }
           return {
             ...product.data,
             // Legacy Cloudinary payloads are retained verbatim; this import path
@@ -132,12 +141,9 @@ export async function PUT(request: Request) {
               ? existing.internalImages
               : [],
             posters: Array.isArray(existing?.posters) ? existing.posters : [],
-            serverImages:
-              product.data.serverImages.length > 0
-                ? product.data.serverImages
-                : Array.isArray(existing?.serverImages)
-                  ? existing.serverImages
-                  : [],
+            // Imports may add or update image records, but omission from the
+            // import payload never authorizes removal of existing server images.
+            serverImages: Array.from(mergedServerImages.values()),
             serverImageSequence: Math.max(
               Number(existing?.serverImageSequence) || 0,
               product.data.serverImages.reduce((maximum, image) => {
@@ -164,13 +170,9 @@ export async function PUT(request: Request) {
             })),
             { ordered: true, session },
           );
-          await ProductModel.deleteMany(
-            { _id: { $nin: assignedProducts.map((product) => product._id) } },
-            { session },
-          );
-        } else {
-          await ProductModel.deleteMany({}, { session });
         }
+        // Import is upsert-only. Products omitted from an import file are retained;
+        // deletion must be an explicit product-level action.
 
         const savedProducts = assignedProducts.length > 0
           ? await ProductModel.find({ _id: { $in: assignedProducts.map((product) => product._id) } })
