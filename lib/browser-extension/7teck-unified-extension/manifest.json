@@ -17,9 +17,7 @@
     "sidePanel"
   ],
   "host_permissions": [
-    "https://desktop-77r68ll.tailbded03.ts.net/*",
-    "https://res.cloudinary.com/*",
-    "https://*.cloudinary.com/*"
+    "https://desktop-77r68ll.tailbded03.ts.net/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
