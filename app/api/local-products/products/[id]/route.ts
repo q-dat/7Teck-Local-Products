@@ -95,7 +95,19 @@ export async function PUT(request: Request, context: RouteContext) {
             mergedServerImages.set(image.id, image);
           }
         }
-        const retainedServerImages = Array.from(mergedServerImages.values());
+        // Respect the client's explicit album order for known images. Any
+        // existing records omitted from the payload are retained afterward, so
+        // an incomplete request can never be interpreted as image deletion.
+        const orderedServerImages = product.serverImages.flatMap((image) => {
+          const retainedImage = mergedServerImages.get(image.id);
+          if (!retainedImage) return [];
+          mergedServerImages.delete(image.id);
+          return [retainedImage];
+        });
+        const retainedServerImages = [
+          ...orderedServerImages,
+          ...mergedServerImages.values(),
+        ];
 
         await ProductModel.replaceOne(
           { _id: mongoId },

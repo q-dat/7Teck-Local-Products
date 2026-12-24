@@ -16275,8 +16275,12 @@ export default function LocalPage({
 
     const firstImageId = allImages[0]?.id ?? "";
 
-    // Full-resolution Blobs are loaded only when a share/download/edit action needs them.
-    // Opening the album should not prefetch every original image into memory/cache.
+    // Warm a small, bounded subset of this product's original images in IndexedDB.
+    // The queue keeps concurrency low; the full album is fetched only on demand.
+    scheduleProductImageBlobCache([
+      ...source.images.slice(0, 3),
+      ...(source.internalImages ?? []).slice(0, 1),
+    ]);
     setAlbumSource(source);
     setSelectedAlbumImageId(firstImageId);
     setSelectedAlbumImageIds(
@@ -22202,7 +22206,7 @@ export default function LocalPage({
 
                                     <div className="absolute left-2 top-2 z-10 flex items-center gap-1 border border-[#d8c99f]/20 bg-black/70 px-2 py-0.5 text-[10px] font-black text-[#eadfbe] backdrop-blur-md [clip-path:polygon(5px_0,100%_0,100%_calc(100%_-_5px),calc(100%_-_5px)_100%,0_100%,0_5px)]">
                                       <FiImage aria-hidden="true" className={iconClassName} />
-                                      {product.images.length}
+                                      {product.images.length}/{product.images.length + product.internalImages.length}
                                     </div>
 
                                     {imagesDownloaded ? (
@@ -24078,8 +24082,11 @@ export default function LocalPage({
                                               </button>
                                             </div>
 
-                                            <div className="flex items-center border-r border-white/10 px-2 py-2 text-xs font-black text-slate-300">
-                                              {product.images.length}
+                                            <div
+                                              className="flex items-center border-r border-white/10 px-2 py-2 text-xs font-black text-slate-300"
+                                              title={`Ảnh chính / tổng ảnh (bao gồm ảnh nội bộ): ${product.images.length}/${product.images.length + product.internalImages.length}`}
+                                            >
+                                              {product.images.length}/{product.images.length + product.internalImages.length}
                                             </div>
 
                                             <div className="flex flex-col justify-center px-2 py-1.5 text-[10px] text-slate-500">

@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import path from "node:path";
 import {
@@ -105,18 +106,30 @@ export async function GET(
     const responsePath = variant
       ? await resolveCachedServerImageVariant(imageId, variant)
       : originalPath;
+    const fileStats = await stat(responsePath);
+    const etag = `W/"${fileStats.size.toString(16)}-${Math.trunc(fileStats.mtimeMs).toString(16)}"`;
+    const requestEtags = request.headers.get("if-none-match");
+    const matchesEtag = requestEtags
+      ?.split(",")
+      .some((candidate) => candidate.trim() === etag || candidate.trim() === "*");
+    const headers = {
+      "Content-Type": variant
+        ? "image/webp"
+        : MIME_TYPES[path.extname(imageId).toLowerCase()] ||
+          "application/octet-stream",
+      "Content-Length": String(fileStats.size),
+      "Cache-Control": "public, max-age=31536000, immutable",
+      ETag: etag,
+      "X-Content-Type-Options": "nosniff",
+    };
+
+    if (matchesEtag) {
+      return new Response(null, { status: 304, headers });
+    }
 
     const responseStream = createReadStream(responsePath);
-
     return new Response(Readable.toWeb(responseStream) as ReadableStream, {
-      headers: {
-        "Content-Type": variant
-          ? "image/webp"
-          : MIME_TYPES[path.extname(imageId).toLowerCase()] ||
-            "application/octet-stream",
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers,
     });
   } catch (error) {
     return getErrorResponse(error);
