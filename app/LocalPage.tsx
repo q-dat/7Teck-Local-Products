@@ -3493,12 +3493,16 @@ const getSyncChanges = async (
 
 const saveProductToDb = async (
   product: LocalProduct,
+  deleteServerImageIds: string[] = [],
 ): Promise<CloudinaryCleanupPayload> => {
   const payload = await apiRequest<ProductMutationPayload>(
     `/products/${encodeURIComponent(product._id)}`,
     {
       method: "PUT",
-      body: JSON.stringify(toPersistedProduct(product)),
+      body: JSON.stringify({
+        ...toPersistedProduct(product),
+        deleteServerImageIds,
+      }),
     },
   );
 
@@ -7582,6 +7586,7 @@ export default function LocalPage({
   const pendingImageUploadsRef = useRef<Map<string, PendingImageUploadRecord>>(
     new Map<string, PendingImageUploadRecord>(),
   );
+  const deletedServerImageIdsRef = useRef<Set<string>>(new Set<string>());
   const pendingImageObjectUrlsRef = useRef<Map<string, string>>(
     new Map<string, string>(),
   );
@@ -13202,6 +13207,16 @@ export default function LocalPage({
     }
 
     if (removedImage?.dataUrl.startsWith("/api/local-products/images/")) {
+      const persistedImage = productsRef.current
+        .find((product) => product._id === editingId)
+        ?.serverImages.find((image) => image.id === removedImage.id);
+      if (
+        persistedImage &&
+        (persistedImage.field === "images" ||
+          persistedImage.field === "internalImages")
+      ) {
+        deletedServerImageIdsRef.current.add(persistedImage.id);
+      }
       void removeProductImageBlobCaches(removedImage).catch(() => undefined);
     }
 
@@ -13253,6 +13268,7 @@ export default function LocalPage({
     setDraft(emptyDraft);
     setEditingId("");
     persistedDraftPublicIdsRef.current = new Set<string>();
+    deletedServerImageIdsRef.current.clear();
   };
 
   const synchronizePendingImageUploadsWithProduct = (
@@ -13402,6 +13418,30 @@ export default function LocalPage({
       }
     }
 
+    const deletedServerImageIds = Array.from(
+      deletedServerImageIdsRef.current,
+    );
+    if (currentProduct && deletedServerImageIds.length > 0) {
+      try {
+        await saveProductToDb(product, deletedServerImageIds);
+        deletedServerImageIdsRef.current.clear();
+        product = {
+          ...product,
+          serverImages: product.serverImages.filter(
+            (image) => !deletedServerImageIds.includes(image.id),
+          ),
+        };
+      } catch (error) {
+        Toastify(
+          error instanceof Error
+            ? `Không thể xóa ảnh server: ${error.message}`
+            : "Không thể đồng bộ thao tác xóa ảnh server.",
+          400,
+        );
+        return;
+      }
+    }
+
     const pendingRecords = collectDraftPendingImageUploads(product);
 
     synchronizePendingImageUploadsWithProduct(product);
@@ -13448,6 +13488,7 @@ export default function LocalPage({
     if (!requestWriteAccess()) return;
 
     setIsDraftImagePreviewVisible(false);
+    deletedServerImageIdsRef.current.clear();
     setEditingId(product._id);
     setDraft({
       fullName: product.fullName,
