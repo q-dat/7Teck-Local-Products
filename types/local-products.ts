@@ -52,6 +52,7 @@ export type ProductRecord = {
   images: CloudinaryProductImage[];
   internalImages: CloudinaryProductImage[];
   serverImages: ServerImageRecord[];
+  deletedServerImageIds?: string[];
   posters: ProductPosterRecord[];
   isDone: boolean;
   doneAt: string;
