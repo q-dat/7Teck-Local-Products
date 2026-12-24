@@ -50,11 +50,7 @@
         <span id="queue-counter" class="counter">1 / 1</span>
       </div>
 
-      <div class="queue-copy-toolbar">
-        <strong id="content-mode-label">Post</strong>
-        <button id="copy-post" class="text-button" type="button">Copy Post</button>
-      </div>
-      <div class="queue-preview-grid">
+            <div class="queue-preview-grid">
         <section class="queue-preview-card" aria-label="Bài đang xử lý hoặc vừa tải">
           <div class="preview-card-heading">
             <strong>Đang xử lý / Vừa tải</strong>
@@ -63,6 +59,7 @@
           <strong id="preview-left-name" class="preview-product-name">Sản phẩm</strong>
           <img id="preview-left-image" class="preview-image hidden" alt="Ảnh sản phẩm đang xử lý" decoding="async">
           <pre id="preview-left-post" class="content-text preview-post-text"></pre>
+          <div class="preview-card-actions"><button id="preview-left-copy" class="button subtle" type="button">Copy Post</button><button id="preview-left-details" class="text-button" type="button">Chi tiết</button></div>
         </section>
         <section class="queue-preview-card next-preview-card" aria-label="Bài kế tiếp">
           <div class="preview-card-heading">
@@ -71,8 +68,8 @@
           </div>
           <strong id="preview-right-name" class="preview-product-name">Sản phẩm tiếp theo</strong>
           <img id="preview-right-image" class="preview-image hidden" alt="Ảnh sản phẩm kế tiếp" decoding="async">
-          <div class="preview-post-heading"><strong>Post / Cmt</strong></div>
           <pre id="preview-right-post" class="content-text preview-post-text"></pre>
+          <div class="preview-card-actions"><button id="preview-right-copy" class="button subtle" type="button">Copy Post</button><button id="preview-right-details" class="text-button" type="button">Chi tiết</button></div>
         </section>
       </div>
 
@@ -128,6 +125,7 @@
     </div>
     <div class="image-manager-actions">
       <button id="refresh-image-manager" class="button subtle" type="button">Làm mới</button>
+      <button id="manual-image-selection" class="button subtle" type="button">Chọn riêng</button>
       <button id="select-all-images" class="button subtle" type="button">Chọn tất cả</button>
       <button id="deselect-all-images" class="button subtle" type="button">Bỏ chọn tất cả</button>
       <button id="move-images-to-trash" class="button subtle" type="button" disabled>Chuyển vào _trash</button>
@@ -141,6 +139,7 @@
     </div>
     <p id="image-manager-status" class="queue-status" role="status" aria-live="polite"></p>
   </dialog>
+  <dialog id="product-details-dialog" class="product-details-dialog"><div class="product-details-heading"><strong id="product-details-title">Chi tiết sản phẩm</strong><button id="close-product-details" class="mini" type="button" aria-label="Đóng">×</button></div><pre id="product-details-description" class="product-details-description"></pre></dialog>
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
   <script src="../api.js"></script>
   <script src="popup.js"></script>
