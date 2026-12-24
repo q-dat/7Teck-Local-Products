@@ -50,17 +50,31 @@
         <span id="queue-counter" class="counter">1 / 1</span>
       </div>
 
-      <div class="product-summary">
-        <img id="product-image" class="product-image hidden" alt="Ảnh đại diện sản phẩm" decoding="async">
+      <div class="queue-copy-toolbar">
+        <strong id="content-mode-label">Post</strong>
+        <button id="copy-post" class="text-button" type="button">Copy Post</button>
       </div>
-
-      <section class="content-card post-card">
-        <div class="card-heading">
-          <strong id="content-mode-label">Post</strong>
-          <button id="copy-post" class="text-button" type="button">Copy Post</button>
-        </div>
-        <pre id="post-text" class="content-text"></pre>
-      </section>
+      <div class="queue-preview-grid">
+        <section class="queue-preview-card" aria-label="Bài đang xử lý hoặc vừa tải">
+          <div class="preview-card-heading">
+            <strong>Đang xử lý / Vừa tải</strong>
+            <span id="preview-left-status" class="preview-status">Đang xác nhận</span>
+          </div>
+          <strong id="preview-left-name" class="preview-product-name">Sản phẩm</strong>
+          <img id="preview-left-image" class="preview-image hidden" alt="Ảnh sản phẩm đang xử lý" decoding="async">
+          <pre id="preview-left-post" class="content-text preview-post-text"></pre>
+        </section>
+        <section class="queue-preview-card next-preview-card" aria-label="Bài kế tiếp">
+          <div class="preview-card-heading">
+            <strong>Bài kế tiếp</strong>
+            <span id="preview-right-status" class="preview-status">Chuẩn bị</span>
+          </div>
+          <strong id="preview-right-name" class="preview-product-name">Sản phẩm tiếp theo</strong>
+          <img id="preview-right-image" class="preview-image hidden" alt="Ảnh sản phẩm kế tiếp" decoding="async">
+          <div class="preview-post-heading"><strong>Post / Cmt</strong></div>
+          <pre id="preview-right-post" class="content-text preview-post-text"></pre>
+        </section>
+      </div>
 
       <section class="content-card contact-card">
         <div class="card-heading">
@@ -114,10 +128,13 @@
     </div>
     <div class="image-manager-actions">
       <button id="refresh-image-manager" class="button subtle" type="button">Làm mới</button>
+      <button id="select-all-images" class="button subtle" type="button">Chọn tất cả</button>
+      <button id="deselect-all-images" class="button subtle" type="button">Bỏ chọn tất cả</button>
       <button id="move-images-to-trash" class="button subtle" type="button" disabled>Chuyển vào _trash</button>
       <button id="restore-images" class="button subtle" type="button" disabled>Khôi phục</button>
       <button id="delete-trash-images" class="button danger" type="button" disabled>Xóa vĩnh viễn</button>
     </div>
+    <p id="image-manager-selection" class="image-manager-selection">Đã chọn toàn bộ ảnh.</p>
     <div class="image-manager-columns">
       <section><div class="image-manager-section-title">Ảnh đang hoạt động <span id="active-image-count">0</span></div><div id="active-image-files" class="image-file-list"></div></section>
       <section><div class="image-manager-section-title">_trash <span id="trash-image-count">0</span></div><div id="trash-image-files" class="image-file-list"></div></section>
