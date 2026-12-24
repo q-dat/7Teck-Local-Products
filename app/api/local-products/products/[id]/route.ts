@@ -8,7 +8,7 @@ import {
 import { runWithSyncChange } from "@/lib/sync";
 import ProductModel from "@/models/Product";
 import { Types } from "mongoose";
-import { deleteServerImageFiles } from "@/lib/server-images";
+import { deleteServerImageFiles, deleteServerImageOriginalFile } from "@/lib/server-images";
 import { invalidateServerImageCacheManifest } from "@/lib/server-image-cache";
 
 export const runtime = "nodejs";
@@ -35,9 +35,27 @@ export async function PUT(request: Request, context: RouteContext) {
     ) {
       return apiError(new Error("_id sản phẩm không khớp"), 400);
     }
-    const product = validateProductInput(body);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return apiError(new Error("Dữ liệu cập nhật không hợp lệ"), 400);
+    }
+    const mutation = body as Record<string, unknown>;
+    const rawDeleteIds = mutation.deleteServerImageIds ?? [];
+    if (
+      !Array.isArray(rawDeleteIds) ||
+      rawDeleteIds.some(
+        (imageId) =>
+          typeof imageId !== "string" ||
+          !/^[a-f0-9]{24}-\d+\.(?:jpg|jpeg|png|webp|gif|avif)$/i.test(imageId),
+      )
+    ) {
+      return apiError(new Error("Danh sách ID ảnh cần xóa không hợp lệ"), 400);
+    }
+    const deleteServerImageIds = Array.from(new Set(rawDeleteIds as string[]));
+    const productPayload = { ...mutation };
+    delete productPayload.deleteServerImageIds;
+    const product = validateProductInput(productPayload);
 
-    const { value: previous, syncVersion } = await runWithSyncChange(
+    const { value: mutationResult, syncVersion } = await runWithSyncChange(
       {
         entity: "product",
         entityId: mongoId.toHexString(),
@@ -53,11 +71,30 @@ export async function PUT(request: Request, context: RouteContext) {
         const previousServerImages = Array.isArray(previousProduct.serverImages)
           ? previousProduct.serverImages
           : [];
+        const requestedDeleteIds = new Set(deleteServerImageIds);
+        const deletedServerImages = previousServerImages.filter(
+          (image) =>
+            requestedDeleteIds.has(image.id) &&
+            (image.field === "images" || image.field === "internalImages"),
+        );
+        const deletedServerImageIds = Array.from(
+          new Set([
+            ...(Array.isArray(previousProduct.deletedServerImageIds)
+              ? previousProduct.deletedServerImageIds
+              : []),
+            ...deletedServerImages.map((image) => image.id),
+          ]),
+        );
+        const tombstoneSet = new Set(deletedServerImageIds);
         const mergedServerImages = new Map(
-          previousServerImages.map((image) => [image.id, image] as const),
+          previousServerImages
+            .filter((image) => !tombstoneSet.has(image.id))
+            .map((image) => [image.id, image] as const),
         );
         for (const image of product.serverImages) {
-          mergedServerImages.set(image.id, image);
+          if (!tombstoneSet.has(image.id)) {
+            mergedServerImages.set(image.id, image);
+          }
         }
         const retainedServerImages = Array.from(mergedServerImages.values());
 
@@ -71,6 +108,7 @@ export async function PUT(request: Request, context: RouteContext) {
             internalImages: previousProduct.internalImages ?? [],
             posters: previousProduct.posters ?? [],
             serverImages: retainedServerImages,
+            deletedServerImageIds,
             serverImageSequence: Math.max(
               Number(previousProduct.serverImageSequence) || 0,
               (Array.isArray(product.serverImages)
@@ -91,19 +129,37 @@ export async function PUT(request: Request, context: RouteContext) {
           },
         );
 
-        return { ...previousProduct, serverImages: retainedServerImages };
+        return {
+          product: { ...previousProduct, serverImages: retainedServerImages },
+          deletedServerImages,
+        };
       },
     );
 
-    // Product updates are additive for server images. Removing image records or
-    // files requires a separate, explicit deletion action.
+    const fileDeletionResults = await Promise.allSettled(
+      mutationResult.deletedServerImages.map((image) =>
+        deleteServerImageOriginalFile(
+          image.id,
+          request.headers.get("x-local-image-directory"),
+        ),
+      ),
+    );
+    const fileDeletionFailures = fileDeletionResults.flatMap((result, index) =>
+      result.status === "rejected"
+        ? [mutationResult.deletedServerImages[index]?.id ?? "unknown"]
+        : [],
+    );
+
     return jsonNoStore({
       ok: true,
       product: serializeProductRecord({
         ...product,
-        serverImages: previous.serverImages,
+        serverImages: mutationResult.product.serverImages,
+        deletedServerImageIds:
+          mutationResult.product.deletedServerImageIds ?? [],
         _id: mongoId,
       }),
+      fileDeletionFailures,
       syncVersion,
     });
   } catch (error) {
