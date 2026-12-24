@@ -105,6 +105,8 @@ export const validateProductInput = (value: unknown): ProductInput => {
   delete fields.id;
   delete fields.legacyId;
   delete fields.serverImageSequence;
+  delete fields.deleteServerImageIds;
+  delete fields.deletedServerImageIds;
 
   return {
     ...(fields as ProductInput),
