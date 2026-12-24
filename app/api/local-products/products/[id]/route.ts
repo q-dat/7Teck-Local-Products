@@ -130,7 +130,11 @@ export async function PUT(request: Request, context: RouteContext) {
         );
 
         return {
-          product: { ...previousProduct, serverImages: retainedServerImages },
+          product: {
+            ...previousProduct,
+            serverImages: retainedServerImages,
+            deletedServerImageIds,
+          },
           deletedServerImages,
         };
       },
