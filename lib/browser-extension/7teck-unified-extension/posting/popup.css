@@ -724,7 +724,6 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:2px soli
 
 /* Compact queue layout keeps preview actions and navigation in the popup viewport. */
 #queue-view { gap:6px; }
-.queue-toolbar-label { display:flex; flex:0 0 auto; justify-content:space-between; align-items:center; min-height:18px; color:#8bdcff; font-size:10px; font-weight:850; }
 .queue-preview-grid { flex:1 1 auto; min-height:0; align-items:stretch; gap:6px; }
 .queue-preview-card { min-height:0; gap:5px; padding:7px; }
 .preview-image { height:clamp(64px,13vh,112px); flex:0 1 auto; }
