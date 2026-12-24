@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
+import path from "node:path";
 import {
   resolveCachedServerImageVariant,
   SERVER_IMAGE_CACHE_VARIANTS,
