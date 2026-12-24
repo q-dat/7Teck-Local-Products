@@ -8,8 +8,7 @@ import {
 import { runWithSyncChange } from "@/lib/sync";
 import ProductModel from "@/models/Product";
 import { Types } from "mongoose";
-import { deleteServerImageFiles, deleteServerImageOriginalFile } from "@/lib/server-images";
-import { invalidateServerImageCacheManifest } from "@/lib/server-image-cache";
+import { deleteServerImageOriginalFile } from "@/lib/server-images";
 
 export const runtime = "nodejs";
 
@@ -196,20 +195,13 @@ export async function DELETE(request: Request, context: RouteContext) {
     const deletedServerImages = Array.isArray(product.serverImages)
       ? product.serverImages
       : [];
-    await Promise.all(
-      deletedServerImages.flatMap((image) => {
-        const candidate =
-          typeof image.id === "string"
-            ? image.id
-            : typeof image.url === "string"
-              ? image.url.split("/").pop()?.split("?")[0] ?? ""
-              : "";
-        return candidate ? [invalidateServerImageCacheManifest(candidate)] : [];
-      }),
-    );
-    await deleteServerImageFiles(
-      deletedServerImages,
-      request.headers.get("x-local-image-directory"),
+    await Promise.allSettled(
+      deletedServerImages.map((image) =>
+        deleteServerImageOriginalFile(
+          image.id,
+          request.headers.get("x-local-image-directory"),
+        ),
+      ),
     );
     return jsonNoStore({ ok: true, syncVersion });
   } catch (error) {
