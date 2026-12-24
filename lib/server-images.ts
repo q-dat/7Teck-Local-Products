@@ -287,6 +287,19 @@ export const resolveServerImageFilePath = async (
   return filePath;
 };
 
+export const deleteServerImageOriginalFile = async (
+  imageId: string,
+  legacyStorageDirectory?: unknown,
+): Promise<void> => {
+  const originalPath = await resolveServerImageFilePath(
+    imageId,
+    legacyStorageDirectory,
+  );
+  await unlink(originalPath).catch((error: unknown) => {
+    if (!isNodeErrorCode(error, "ENOENT")) throw error;
+  });
+};
+
 export const deleteServerImageFiles = async (
   images: ServerImageFileReference[],
   legacyStorageDirectory?: unknown,

@@ -71,6 +71,7 @@ const productSchema = new Schema(
     images: { type: [productImageSchema], default: [] },
     internalImages: { type: [productImageSchema], default: [] },
     serverImages: { type: [serverImageSchema], default: [] },
+    deletedServerImageIds: { type: [String], default: [] },
     serverImageSequence: { type: Number, default: 0, min: 0 },
     posters: { type: [productPosterSchema], default: [] },
     isDone: { type: Boolean, default: false },

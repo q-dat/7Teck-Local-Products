@@ -1,14 +1,12 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
-import path from "node:path";
 import {
-  invalidateServerImageCacheManifest,
   resolveCachedServerImageVariant,
   SERVER_IMAGE_CACHE_VARIANTS,
   type ServerImageCacheVariant,
 } from "@/lib/server-image-cache";
 import {
-  deleteServerImageFiles,
+  deleteServerImageOriginalFile,
   resolveServerImageFilePath,
   ServerImageStorageError,
 } from "@/lib/server-images";
@@ -132,16 +130,7 @@ export async function DELETE(
     const { fileName: imageId } = await context.params;
     const storageDirectory = getStorageDirectory(request);
 
-    const originalPath = await resolveServerImageFilePath(
-      imageId,
-      storageDirectory,
-    );
-
-    await invalidateServerImageCacheManifest(imageId);
-    await deleteServerImageFiles(
-      [{ id: path.basename(originalPath) }],
-      storageDirectory,
-    );
+    await deleteServerImageOriginalFile(imageId, storageDirectory);
 
     return Response.json(
       { ok: true },
