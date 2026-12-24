@@ -756,3 +756,46 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:2px soli
   #queue-view .contact-text { max-height:24px; }
   #queue-view .schedule-card { padding:5px 7px; }
 }
+
+
+/* Compact preview cards: content remains available through Copy and Details actions. */
+.queue-preview-card {
+  height: 208px;
+  min-height: 208px;
+  max-height: 208px;
+  flex: 0 0 208px;
+  gap: 6px;
+}
+.queue-preview-card .preview-image {
+  height: 112px;
+  min-height: 72px;
+  max-height: 112px;
+  flex: 1 1 auto;
+}
+.queue-preview-card .preview-product-name {
+  min-height: 28px;
+  max-height: 28px;
+  -webkit-line-clamp: 2;
+}
+.queue-preview-card .preview-card-actions { margin-top: auto; }
+#queue-view .contact-card { height: auto; min-height: 0; }
+#queue-view .contact-card .card-heading { flex-wrap: nowrap; }
+#queue-view #contact-select {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+@media (max-height: 700px) {
+  .queue-preview-card {
+    height: 178px;
+    min-height: 178px;
+    max-height: 178px;
+    flex-basis: 178px;
+  }
+  .queue-preview-card .preview-image {
+    height: 86px;
+    min-height: 58px;
+    max-height: 86px;
+  }
+}
