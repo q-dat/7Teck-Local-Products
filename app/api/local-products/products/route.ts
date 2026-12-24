@@ -123,14 +123,24 @@ export async function PUT(request: Request) {
           const existing = previousById.get(mongoId);
 
           if (product.legacyId) legacyIdMap[product.legacyId] = mongoId;
+          const deletedServerImageIds = Array.isArray(existing?.deletedServerImageIds)
+            ? existing.deletedServerImageIds.filter(
+                (imageId): imageId is string => typeof imageId === "string",
+              )
+            : [];
+          const deletedServerImageIdSet = new Set(deletedServerImageIds);
           const existingServerImages = Array.isArray(existing?.serverImages)
             ? (existing.serverImages as typeof product.data.serverImages)
             : [];
           const mergedServerImages = new Map(
-            existingServerImages.map((image) => [image.id, image] as const),
+            existingServerImages
+              .filter((image) => !deletedServerImageIdSet.has(image.id))
+              .map((image) => [image.id, image] as const),
           );
           for (const image of product.data.serverImages) {
-            mergedServerImages.set(image.id, image);
+            if (!deletedServerImageIdSet.has(image.id)) {
+              mergedServerImages.set(image.id, image);
+            }
           }
           return {
             ...product.data,
@@ -144,6 +154,9 @@ export async function PUT(request: Request) {
             // Imports may add or update image records, but omission from the
             // import payload never authorizes removal of existing server images.
             serverImages: Array.from(mergedServerImages.values()),
+            // Keep deletion tombstones across imports so stale exports cannot
+            // reintroduce images that were explicitly removed.
+            deletedServerImageIds,
             serverImageSequence: Math.max(
               Number(existing?.serverImageSequence) || 0,
               product.data.serverImages.reduce((maximum, image) => {
