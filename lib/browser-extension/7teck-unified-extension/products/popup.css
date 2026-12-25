@@ -719,3 +719,22 @@ html, body { background:#081426; color:#f0f6ff; }
   .product-action { min-height:31px; padding:6px 3px; font-size:10px; }
 }
 @media (prefers-reduced-motion:reduce) { .product-card,.product-action,.category-tab { transition:none !important; transform:none !important; } }
+
+
+/* Keep the contact selector wide without a separate label. */
+.products-toolbar > #contact-select.toolbar-contact-select {
+  flex: 1 1 190px;
+  width: 100%;
+  min-width: 150px;
+  max-width: none;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+@media (max-width: 380px) {
+  .products-toolbar > #contact-select.toolbar-contact-select {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
