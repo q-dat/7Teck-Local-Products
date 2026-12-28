@@ -738,3 +738,73 @@ html, body { background:#081426; color:#f0f6ff; }
     min-width: 0;
   }
 }
+
+
+/* Drag-ready product assets: hover previews the action; click-to-copy stays unchanged. */
+.product-image-wrap.drag-image-source {
+  position: relative;
+  cursor: grab;
+}
+.product-image-wrap.drag-image-source::after {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  left: 7px;
+  padding: 6px 8px;
+  border: 1px solid rgba(117, 210, 255, .65);
+  border-radius: 7px;
+  background: rgba(5, 20, 39, .88);
+  color: #f3f9ff;
+  content: "Giữ và kéo ảnh chính";
+  font-size: 10px;
+  font-weight: 850;
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.product-image-wrap.drag-image-source:hover::after,
+.product-image-wrap.drag-image-source.is-dragging::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+.product-image-wrap.drag-image-source .product-image {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-drag: element;
+}
+.product-image-wrap.drag-image-source.is-dragging,
+.product-action.copy-comment.is-dragging {
+  cursor: grabbing;
+  border-color: #67dfff;
+  box-shadow: 0 0 0 2px rgba(103, 223, 255, .2);
+}
+.product-action.copy-comment {
+  cursor: grab;
+}
+.product-action.copy-comment:active {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: reduce) {
+  .product-image-wrap.drag-image-source::after { transition: none; transform: none; }
+}
+
+.product-action.copy-comment { position: relative; cursor: grab; }
+.product-action.copy-comment:hover::after {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 5px);
+  z-index: 3;
+  padding: 5px 7px;
+  border: 1px solid #806fc0;
+  border-radius: 6px;
+  background: #211b3c;
+  color: #f0eaff;
+  content: "Giữ và kéo toàn bộ Cmt";
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
