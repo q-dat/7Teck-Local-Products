@@ -22,6 +22,9 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import CanvasCursor from "@/components/CanvasCursor";
+import PostQueueReviewPanel, {
+  type PostQueuePreviewItem,
+} from "@/components/PostQueueReviewPanel";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { VirtualizedGridHost } from "@/lib/use-virtualized-grid";
 import {
@@ -7949,7 +7952,7 @@ export default function LocalPage({
   const [postQueueSelectedCategories, setPostQueueSelectedCategories] = useState<string[]>([]);
   const [postQueueProducts, setPostQueueProducts] = useState<LocalProduct[]>([]);
   const [postQueueIndex, setPostQueueIndex] = useState<number>(0);
-  const [postQueueItemStatuses, setPostQueueItemStatuses] = useState<Record<string, "confirmed">>({});
+  const [postQueueItemStatuses, setPostQueueItemStatuses] = useState<Record<string, "processing" | "confirmed">>({});
   const [postQueueContactIds, setPostQueueContactIds] = useState<string[]>([]);
   const [postQueueContactRepeatCounts, setPostQueueContactRepeatCounts] =
     useState<Record<string, number>>({});
@@ -7958,12 +7961,17 @@ export default function LocalPage({
     useState<boolean>(false);
   const [postQueueCopyTime, setPostQueueCopyTime] = useState<string>("06:00");
   const [postQueueCopyInterval, setPostQueueCopyInterval] = useState<string>("00");
+  const [postQueueCopyRepeatCount, setPostQueueCopyRepeatCount] = useState<number>(1);
+  const [postQueueCopyCompletedCount, setPostQueueCopyCompletedCount] = useState<number>(0);
+  const postQueueTimeCopyLockRef = useRef<boolean>(false);
   const [isPostQueueProcessing, setIsPostQueueProcessing] = useState<boolean>(false);
   const postQueueProcessingRef = useRef<boolean>(false);
   const postQueueStartButtonRef = useRef<HTMLButtonElement | null>(null);
   const postQueueConfirmButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const copyAndAdvancePostQueueTime = async (): Promise<void> => {
+    if (postQueueTimeCopyLockRef.current) return;
+
     const timeMatch = /^(\d{2}):(\d{2})$/.exec(postQueueCopyTime);
     const intervalMinutes = Number(postQueueCopyInterval);
 
@@ -7988,16 +7996,32 @@ export default function LocalPage({
 
     const clipboardValue = `${timeMatch[1]}${timeMatch[2]}`;
 
+    postQueueTimeCopyLockRef.current = true;
+
     try {
       await navigator.clipboard.writeText(clipboardValue);
+      const nextCompletedCount = postQueueCopyCompletedCount + 1;
+
+      if (nextCompletedCount < postQueueCopyRepeatCount) {
+        setPostQueueCopyCompletedCount(nextCompletedCount);
+        Toastify(
+          `Đã copy ${clipboardValue} (${nextCompletedCount}/${postQueueCopyRepeatCount}). Còn ${postQueueCopyRepeatCount - nextCompletedCount} lần copy mốc này.`,
+          200,
+        );
+        return;
+      }
+
       const nextTotalMinutes = (currentTotalMinutes + intervalMinutes) % 1440;
       const nextHours = String(Math.floor(nextTotalMinutes / 60)).padStart(2, "0");
       const nextMinutes = String(nextTotalMinutes % 60).padStart(2, "0");
 
+      setPostQueueCopyCompletedCount(0);
       setPostQueueCopyTime(`${nextHours}:${nextMinutes}`);
-      Toastify(`Đã copy ${clipboardValue}. Mốc tiếp theo: ${nextHours}:${nextMinutes}`, 200);
+      Toastify(`Đã copy ${clipboardValue} đủ ${postQueueCopyRepeatCount} lần. Mốc tiếp theo: ${nextHours}:${nextMinutes}`, 200);
     } catch {
       Toastify("Không thể copy thời gian. Vui lòng kiểm tra quyền clipboard", 400);
+    } finally {
+      postQueueTimeCopyLockRef.current = false;
     }
   };
   const [pendingShare, setPendingShare] = useState<ShareRequest | null>(
@@ -10131,9 +10155,6 @@ export default function LocalPage({
     postQueueContactSequence.length > 0
       ? postQueueContactSequence[postQueueContactCursor % postQueueContactSequence.length]
       : selectedContactId;
-  const activePostQueueContactOption = settings.contactOptions.find(
-    (option) => option.id === activePostQueueContactId,
-  ) ?? null;
   const activePostQueueContactText = getSelectedContactText(
     settings.contactOptions,
     activePostQueueContactId,
@@ -10147,6 +10168,111 @@ export default function LocalPage({
       includeSocialTags,
     )
     : "";
+
+  const previousPostQueueProduct = postQueueProducts[postQueueIndex - 1] ?? null;
+  const nextPostQueueProduct = postQueueProducts[postQueueIndex + 1] ?? null;
+  const currentPostQueueStatus = currentPostQueueProduct
+    ? postQueueItemStatuses[currentPostQueueProduct._id]
+    : undefined;
+  const showConfirmedPostQueueSpread = Boolean(
+    previousPostQueueProduct &&
+    postQueueItemStatuses[previousPostQueueProduct._id] === "confirmed" &&
+    currentPostQueueStatus !== "confirmed",
+  );
+
+  const getPostQueueContactTextAtOffset = (offset: number): string => {
+    if (postQueueContactSequence.length === 0) {
+      return getSelectedContactText(settings.contactOptions, selectedContactId);
+    }
+
+    const sequenceLength = postQueueContactSequence.length;
+    const sequenceIndex =
+      ((postQueueContactCursor + offset) % sequenceLength + sequenceLength) %
+      sequenceLength;
+    const contactId = postQueueContactSequence[sequenceIndex] ?? selectedContactId;
+
+    return getSelectedContactText(settings.contactOptions, contactId);
+  };
+
+  const previousPostQueuePostText = previousPostQueueProduct
+    ? buildPostText(
+      previousPostQueueProduct,
+      settings.commonDescription,
+      getPostQueueContactTextAtOffset(-1),
+      includeSocialTags,
+    )
+    : "";
+  const nextPostQueuePostText = nextPostQueueProduct
+    ? buildPostText(
+      nextPostQueueProduct,
+      settings.commonDescription,
+      getPostQueueContactTextAtOffset(1),
+      includeSocialTags,
+    )
+    : "";
+
+  const leftPostQueueProduct = showConfirmedPostQueueSpread
+    ? previousPostQueueProduct
+    : currentPostQueueProduct;
+  const rightPostQueueProduct = showConfirmedPostQueueSpread
+    ? currentPostQueueProduct
+    : nextPostQueueProduct;
+  const leftPostQueuePostText = showConfirmedPostQueueSpread
+    ? previousPostQueuePostText
+    : currentPostQueuePostText;
+  const rightPostQueuePostText = showConfirmedPostQueueSpread
+    ? currentPostQueuePostText
+    : nextPostQueuePostText;
+
+  const postQueueCycleContactLabels = postQueueContactSequence.map((contactId) => {
+    const contact = settings.contactOptions.find((option) => option.id === contactId);
+    return contact?.text.replace(/\s+/g, " ").trim() || "Liên hệ không có nội dung";
+  });
+
+  const createPostQueuePreviewItem = (
+    product: LocalProduct | null,
+    postText: string,
+    status: PostQueuePreviewItem["status"],
+  ): PostQueuePreviewItem | null => {
+    if (!product) return null;
+
+    const firstImageUrl = product.images[0]?.dataUrl;
+
+    return {
+      id: product._id,
+      name: product.name,
+      category: normalizeCategoryName(product.category) || "Chưa phân loại",
+      imageUrl: firstImageUrl
+        ? createServerImageVariantUrl(firstImageUrl, 1280)
+        : "",
+      imageCount: product.images.length,
+      postText,
+      status,
+    };
+  };
+
+  const leftPostQueuePreviewItem = createPostQueuePreviewItem(
+    leftPostQueueProduct,
+    leftPostQueuePostText,
+    showConfirmedPostQueueSpread
+      ? "confirmed"
+      : currentPostQueueStatus === "processing"
+        ? "processing"
+        : currentPostQueueStatus === "confirmed"
+          ? "confirmed"
+          : "active",
+  );
+  const rightPostQueuePreviewItem = createPostQueuePreviewItem(
+    rightPostQueueProduct,
+    rightPostQueuePostText,
+    showConfirmedPostQueueSpread
+      ? currentPostQueueStatus === "processing"
+        ? "processing"
+        : currentPostQueueStatus === "confirmed"
+          ? "confirmed"
+          : "active"
+      : "upcoming",
+  );
 
   useEffect(() => {
     if (
@@ -14437,6 +14563,11 @@ export default function LocalPage({
       selectedContactId ? { [selectedContactId]: 1 } : {},
     );
     setPostQueueContactCursor(0);
+    const now = new Date();
+    setPostQueueCopyTime(
+      `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+    );
+    setPostQueueCopyCompletedCount(0);
     setIsPostQueueOpen(true);
   };
 
@@ -14540,6 +14671,10 @@ export default function LocalPage({
 
     postQueueProcessingRef.current = true;
     setIsPostQueueProcessing(true);
+    setPostQueueItemStatuses((current) => ({
+      ...current,
+      [product._id]: "processing",
+    }));
 
     let copied = false;
     let downloadResult: { downloadedCount: number; failedImageNames: string[] } = {
@@ -14638,6 +14773,13 @@ export default function LocalPage({
 
       Toastify(feedback.join(" · "), copied && !downloadError && downloadResult.failedImageNames.length === 0 ? 200 : 300);
     } finally {
+      setPostQueueItemStatuses((current) => {
+        if (current[product._id] !== "processing") return current;
+
+        const next = { ...current };
+        delete next[product._id];
+        return next;
+      });
       postQueueProcessingRef.current = false;
       setIsPostQueueProcessing(false);
     }
@@ -27584,13 +27726,13 @@ export default function LocalPage({
 
         {isPostQueueOpen ? (
           <div
-            className="fixed inset-0 z-[2147483002] flex h-dvh w-full items-center justify-center bg-black/80 p-2 backdrop-blur-md lg:p-6"
+            className="fixed inset-0 z-[2147483002] flex h-dvh w-full items-center justify-center bg-black/80 p-1 backdrop-blur-md xl:p-2"
             role="dialog"
             aria-modal="true"
             aria-label="Đăng bài theo danh mục"
             onKeyDown={handlePostQueueKeyDown}
           >
-            <section className="relative flex max-h-[96dvh] min-h-0 w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-[#d8c99f]/25 bg-[linear-gradient(145deg,#0b1722,#050a11)] shadow-[0_28px_100px_rgba(0,0,0,0.75)]">
+            <section className="relative flex h-[98dvh] max-h-[98dvh] min-h-0 w-full max-w-[1800px] flex-col overflow-hidden rounded-xl border border-[#d8c99f]/25 bg-[linear-gradient(145deg,#0b1722,#050a11)] shadow-[0_28px_100px_rgba(0,0,0,0.75)]">
               <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-3 py-3 lg:px-5">
                 <div className="min-w-0 shrink-0">
                   <h2 className="text-sm font-black tracking-wide text-white lg:text-base">
@@ -27611,7 +27753,10 @@ export default function LocalPage({
                       <input
                         type="time"
                         value={postQueueCopyTime}
-                        onChange={(event) => setPostQueueCopyTime(event.target.value)}
+                        onChange={(event) => {
+                          setPostQueueCopyTime(event.target.value);
+                          setPostQueueCopyCompletedCount(0);
+                        }}
                         className="w-[7.2rem] min-w-[7.2rem] border-0 bg-transparent px-2 py-1 text-xs font-bold text-white shadow-none outline-none ring-0 focus:border-0 focus:outline-none focus:ring-0"
                         aria-label="Giờ bắt đầu copy"
                       />
@@ -27638,12 +27783,36 @@ export default function LocalPage({
                       />
                       <span>phút</span>
                     </label>
+                    <label className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.035] px-2 py-1.5 text-[10px] font-semibold text-slate-300">
+                      <span>Số lần</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={99}
+                        step={1}
+                        value={postQueueCopyRepeatCount}
+                        onChange={(event) => {
+                          const parsedCount = Number(event.target.value);
+                          const nextCount = Number.isFinite(parsedCount)
+                            ? Math.min(99, Math.max(1, Math.round(parsedCount)))
+                            : 1;
+                          setPostQueueCopyRepeatCount(nextCount);
+                          setPostQueueCopyCompletedCount(0);
+                        }}
+                        className="w-14 min-w-0 rounded border border-white/10 bg-[#06111a] px-1 py-1 text-center text-xs font-bold text-white outline-none focus:border-cyan-300/50"
+                        aria-label="Số lần copy mỗi mốc thời gian"
+                      />
+                      <span>lần</span>
+                    </label>
+                    <span className="rounded-lg border border-white/10 bg-white/[0.035] px-2 py-2 text-[9px] font-semibold text-slate-300">
+                      Đã copy {postQueueCopyCompletedCount}/{postQueueCopyRepeatCount}
+                    </span>
                     <button
                       type="button"
                       onClick={() => void copyAndAdvancePostQueueTime()}
                       className="min-h-8 rounded-lg bg-cyan-300 px-3 py-1.5 text-[10px] font-black text-slate-950 transition hover:bg-cyan-200"
                     >
-                      Copy {postQueueCopyTime.replace(":", "")}
+                      Copy {postQueueCopyTime.replace(":", "")} · {postQueueCopyCompletedCount + 1}/{postQueueCopyRepeatCount}
                     </button>
                   </div>
                 ) : null}
@@ -27758,192 +27927,64 @@ export default function LocalPage({
               ) : null}
 
               {postQueueStage === "products" && currentPostQueueProduct ? (
-                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden p-2 lg:p-4">
-                  <section className="mb-2 shrink-0 rounded-lg border border-emerald-300/20 bg-emerald-300/[0.045] p-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-[10px] font-black text-emerald-100">Luân phiên liên hệ</h3>
-                          <span className="rounded-md border border-white/10 bg-black/20 px-2 py-0.5 text-[9px] font-semibold text-slate-300">
-                            {postQueueContactIds.length > 0
-                              ? `${postQueueContactIds.length} liên hệ đã chọn`
-                              : "Dùng liên hệ mặc định"}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-[9px] text-slate-400">
-                          Đang dùng: {activePostQueueContactOption
-                            ? `Liên hệ ${settings.contactOptions.findIndex((option) => option.id === activePostQueueContactOption.id) + 1}`
-                            : "Liên hệ mặc định"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setIsPostQueueContactSettingsExpanded((current) => !current)
-                        }
-                        aria-expanded={isPostQueueContactSettingsExpanded}
-                        className="min-h-8 shrink-0 rounded-md border border-emerald-200/25 bg-emerald-200/10 px-3 py-1.5 text-[9px] font-black text-emerald-100 transition hover:bg-emerald-200/20"
-                      >
-                        {isPostQueueContactSettingsExpanded ? "Thu gọn" : "Chọn liên hệ"}
-                      </button>
-                    </div>
-
-                    {isPostQueueContactSettingsExpanded ? (
-                      <div className="mt-2 border-t border-emerald-200/10 pt-2">
-                        <p className="mb-2 text-[9px] text-slate-400">
-                          Sau mỗi sản phẩm, tự chuyển sang liên hệ kế tiếp trong chu kỳ. Có thể đặt số lần lặp liên tiếp cho từng liên hệ.
-                        </p>
-                        {settings.contactOptions.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {settings.contactOptions.map((option, index) => {
-                              const isSelected = postQueueContactIds.includes(option.id);
-                              const repeatCount = postQueueContactRepeatCounts[option.id] ?? 1;
-
-                              return (
-                                <div
-                                  key={option.id}
-                                  className={`flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 ${isSelected
-                                    ? "border-emerald-200/45 bg-emerald-200/10"
-                                    : "border-white/10 bg-black/20"
-                                    }`}
-                                >
-                                  <label className="flex min-w-0 cursor-pointer items-center gap-1.5">
-                                    <input
-                                      type="checkbox"
-                                      checked={isSelected}
-                                      onChange={(event) => {
-                                        const isChecked = event.currentTarget.checked;
-                                        setPostQueueContactIds((current) =>
-                                          isChecked
-                                            ? [...current, option.id]
-                                            : current.filter((id) => id !== option.id),
-                                        );
-                                        setPostQueueContactCursor(0);
-                                      }}
-                                      className="h-3.5 w-3.5 shrink-0 accent-emerald-300"
-                                    />
-                                    <span className="shrink-0 text-[9px] font-black text-emerald-100">
-                                      {index + 1}
-                                    </span>
-                                    <span className="max-w-[150px] truncate text-[9px] font-semibold text-slate-200">
-                                      {option.text.replace(/\s+/g, " ").trim() || `Liên hệ ${index + 1}`}
-                                    </span>
-                                  </label>
-                                  {isSelected ? (
-                                    <label className="flex shrink-0 items-center gap-1 text-[8px] text-slate-400">
-                                      Lặp
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={99}
-                                        step={1}
-                                        value={repeatCount}
-                                        onChange={(event) => {
-                                          const nextCount = clampInteger(
-                                            Number(event.target.value),
-                                            1,
-                                            99,
-                                          );
-                                          setPostQueueContactRepeatCounts((current) => ({
-                                            ...current,
-                                            [option.id]: nextCount,
-                                          }));
-                                          setPostQueueContactCursor(0);
-                                        }}
-                                        className="w-10 rounded border border-white/10 bg-slate-950 px-1 py-1 text-center text-[10px] font-bold text-white outline-none focus:border-emerald-300/50"
-                                        aria-label={`Số lần lặp liên tiếp của liên hệ ${index + 1}`}
-                                      />
-                                    </label>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <p className="text-[9px] text-amber-200">Chưa có liên hệ. Hãy thêm liên hệ trong phần Cài đặt.</p>
-                        )}
-                        {postQueueContactSequence.length > 0 ? (
-                          <p className="mt-2 break-words text-[9px] text-emerald-100/80">
-                            Chu kỳ: {postQueueContactSequence.map((contactId) => {
-                              const contactIndex = settings.contactOptions.findIndex((option) => option.id === contactId);
-                              return contactIndex >= 0 ? contactIndex + 1 : null;
-                            }).filter((index): index is number => index !== null).join(" → ")}
-                          </p>
-                        ) : (
-                          <p className="mt-2 text-[9px] text-slate-500">
-                            Chưa chọn liên hệ riêng; đang dùng liên hệ mặc định của thiết bị.
-                          </p>
-                        )}
-                      </div>
-                    ) : null}
-                  </section>
-                  <div className="mb-2 flex shrink-0 items-center justify-center gap-2 lg:mb-3">
-                    <span className="max-w-[45%] truncate rounded-full border border-[#d8c99f]/20 bg-[#d8c99f]/[0.07] px-3 py-1 text-[10px] font-bold text-[#eadfbe]">
-                      {normalizeCategoryName(currentPostQueueProduct.category) || "Chưa phân loại"}
-                    </span>
-                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10px] font-semibold text-slate-400">
-                      {postQueueIndex + 1} / {postQueueProducts.length}
-                    </span>
-                    {postQueueItemStatuses[currentPostQueueProduct._id] ? (
-                      <span className="rounded-full bg-emerald-300/10 px-2.5 py-1 text-[9px] font-black text-emerald-200">
-                        ĐÃ XÁC NHẬN
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.85fr)] lg:gap-4">
-                    <div className="flex min-h-[34dvh] min-w-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/35 p-2 lg:min-h-0">
-                      {currentPostQueueProduct.images[0]?.dataUrl ? (
-                        <img
-                          src={createServerImageVariantUrl(currentPostQueueProduct.images[0].dataUrl, 1280)}
-                          alt={currentPostQueueProduct.name}
-                          width={1280}
-                          height={1280}
-                          loading="eager"
-                          decoding="async"
-                          fetchPriority="high"
-                          className="block h-full max-h-[42dvh] w-full object-contain lg:max-h-full"
-                        />
-                      ) : (
-                        <div className="flex h-full min-h-[34dvh] w-full flex-col items-center justify-center gap-2 text-slate-600 lg:min-h-0">
-                          <FiImage aria-hidden="true" className="h-10 w-10" />
-                          <span className="text-xs">Chưa có ảnh chính</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/20 p-3 lg:p-4">
-                      <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/[0.07] bg-white/[0.025] p-3">
-                        <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-6 text-slate-200 lg:text-sm">
-                          {currentPostQueuePostText || "Sản phẩm chưa có nội dung Post."}
-                        </pre>
-                      </div>
-                    </aside>
-                  </div>
-
-                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-between px-2 lg:px-3">
-                    <button
-                      type="button"
-                      disabled={postQueueIndex <= 0 || isPostQueueProcessing}
-                      onClick={() => navigatePostQueue(-1)}
-                      className="pointer-events-auto flex h-11 w-11 shrink-0 -translate-x-1 items-center justify-center rounded-full border border-white/20 bg-slate-950/95 text-white shadow-xl transition hover:border-[#d8c99f]/60 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-25 lg:h-12 lg:w-12"
-                      title="Sản phẩm trước"
-                      aria-label="Sản phẩm trước"
-                    >
-                      <FiChevronLeft aria-hidden="true" className="h-5 w-5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={postQueueIndex >= postQueueProducts.length - 1 || isPostQueueProcessing}
-                      onClick={() => navigatePostQueue(1)}
-                      className="pointer-events-auto flex h-11 w-11 shrink-0 translate-x-1 items-center justify-center rounded-full border border-white/20 bg-slate-950/95 text-white shadow-xl transition hover:border-[#d8c99f]/60 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-25 lg:h-12 lg:w-12"
-                      title="Sản phẩm tiếp"
-                      aria-label="Sản phẩm tiếp"
-                    >
-                      <FiChevronRight aria-hidden="true" className="h-5 w-5" />
-                    </button>
-                  </div>
-                </div>
+                <PostQueueReviewPanel
+                  leftItem={leftPostQueuePreviewItem}
+                  rightItem={rightPostQueuePreviewItem}
+                  leftHeading={
+                    showConfirmedPostQueueSpread || currentPostQueueStatus === "confirmed"
+                      ? "ĐÃ XỬ LÝ"
+                      : currentPostQueueStatus === "processing"
+                        ? "ĐANG XỬ LÝ"
+                        : "SẢN PHẨM HIỆN TẠI"
+                  }
+                  rightHeading={
+                    showConfirmedPostQueueSpread
+                      ? currentPostQueueStatus === "processing"
+                        ? "ĐANG XỬ LÝ"
+                        : "SẮP TẢI ẢNH"
+                      : "SẢN PHẨM KẾ TIẾP"
+                  }
+                  currentIndex={postQueueIndex}
+                  totalCount={postQueueProducts.length}
+                  confirmedCount={Object.values(postQueueItemStatuses).filter(
+                    (status) => status === "confirmed",
+                  ).length}
+                  activeContactLabel={activePostQueueContactText || "Liên hệ mặc định"}
+                  cycleContactLabels={postQueueCycleContactLabels}
+                  activeCycleIndex={
+                    postQueueContactSequence.length > 0
+                      ? postQueueContactCursor % postQueueContactSequence.length
+                      : -1
+                  }
+                  selectedContactCount={postQueueContactIds.length}
+                  contactOptions={settings.contactOptions}
+                  selectedContactIds={postQueueContactIds}
+                  contactRepeatCounts={postQueueContactRepeatCounts}
+                  isContactSettingsExpanded={isPostQueueContactSettingsExpanded}
+                  onToggleContactSettings={() =>
+                    setIsPostQueueContactSettingsExpanded((current) => !current)
+                  }
+                  onContactToggle={(contactId, isChecked) => {
+                    setPostQueueContactIds((current) =>
+                      isChecked
+                        ? [...current, contactId]
+                        : current.filter((id) => id !== contactId),
+                    );
+                    setPostQueueContactCursor(0);
+                  }}
+                  onRepeatCountChange={(contactId, nextCount) => {
+                    setPostQueueContactRepeatCounts((current) => ({
+                      ...current,
+                      [contactId]: nextCount,
+                    }));
+                    setPostQueueContactCursor(0);
+                  }}
+                  canNavigatePrevious={postQueueIndex > 0}
+                  canNavigateNext={postQueueIndex < postQueueProducts.length - 1}
+                  onNavigate={navigatePostQueue}
+                  isProcessing={isPostQueueProcessing}
+                  prefersReducedMotion={prefersReducedMotion}
+                />
               ) : null}
 
               {postQueueStage === "complete" ? (
@@ -28006,7 +28047,7 @@ export default function LocalPage({
                     onClick={() => void confirmPostQueueProduct()}
                     className="flex min-h-11 min-w-40 items-center justify-center gap-2 rounded-lg bg-emerald-300 px-6 py-2 text-xs font-black text-slate-950 transition hover:bg-emerald-200 disabled:cursor-wait disabled:opacity-50"
                   >
-                    {isPostQueueProcessing ? "Đang xử lý..." : "Xác Nhận"}
+                    {isPostQueueProcessing ? "Đang copy & tải ảnh..." : "Xác Nhận"}
                   </button>
                 </footer>
               ) : null}
