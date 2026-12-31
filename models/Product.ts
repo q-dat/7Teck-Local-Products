@@ -6,6 +6,7 @@ const PRODUCT_CONTENT_TYPES = [
   "realEstate",
   "rental",
   "propertyRental",
+  "toys",
 ] as const;
 
 const productImageSchema = new Schema(
