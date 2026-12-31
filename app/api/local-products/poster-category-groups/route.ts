@@ -11,6 +11,7 @@ const CONTENT_TYPES = new Set<ProductContentType>([
   "realEstate",
   "rental",
   "propertyRental",
+  "toys",
 ]);
 
 const parseContentType = (value: unknown): ProductContentType | null =>

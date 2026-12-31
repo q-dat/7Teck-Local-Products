@@ -1,5 +1,5 @@
 export type ProductContentType =
-  "technology" | "realEstate" | "rental" | "propertyRental";
+  "technology" | "realEstate" | "rental" | "propertyRental" | "toys";
 
 export type ServerImageField = "images" | "internalImages" | "posters";
 

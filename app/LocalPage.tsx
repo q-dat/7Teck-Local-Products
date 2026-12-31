@@ -167,16 +167,18 @@ type ProductContentType =
   | "technology"
   | "realEstate"
   | "rental"
-  | "propertyRental";
+  | "propertyRental"
+  | "toys";
 
 type LocalPageScope = ProductContentType;
-type PropertyContentType = Exclude<ProductContentType, "technology">;
+type PropertyContentType = Exclude<ProductContentType, "technology" | "toys">;
 
 const CONTENT_TYPE_ROUTES: Record<ProductContentType, string> = {
   technology: "/",
   realEstate: "/bds",
   rental: "/cho-thue",
   propertyRental: "/nnc",
+  toys: "/do-choi",
 };
 
 const CONTENT_TYPE_LABELS: Record<ProductContentType, string> = {
@@ -184,6 +186,7 @@ const CONTENT_TYPE_LABELS: Record<ProductContentType, string> = {
   realEstate: "Bất động sản",
   rental: "CHDV/Phòng trọ",
   propertyRental: "Nhà nguyên căn / Mặt bằng",
+  toys: "Đồ chơi",
 };
 
 const CONTENT_TYPE_TAGS: Record<ProductContentType, string> = {
@@ -191,11 +194,13 @@ const CONTENT_TYPE_TAGS: Record<ProductContentType, string> = {
   realEstate: "BĐS",
   rental: "CHDV/Phòng trọ",
   propertyRental: "Nhà nguyên căn / Mặt bằng",
+  toys: "Đồ chơi",
 };
 
 const isPropertyContentType = (
   contentType: ProductContentType,
-): contentType is PropertyContentType => contentType !== "technology";
+): contentType is PropertyContentType =>
+  contentType !== "technology" && contentType !== "toys";
 
 const isProductContentType = (
   value: unknown,
@@ -203,7 +208,8 @@ const isProductContentType = (
   value === "technology" ||
   value === "realEstate" ||
   value === "rental" ||
-  value === "propertyRental";
+  value === "propertyRental" ||
+  value === "toys";
 
 const normalizeProductContentType = (
   value: unknown,
@@ -13479,7 +13485,7 @@ export default function LocalPage({
     const description = draft.description.trim();
     const contentType = scopedContentType;
     const isProperty = isPropertyContentType(contentType);
-    const pin = isProperty ? "" : draft.pin.trim();
+    const pin = contentType === "technology" ? draft.pin.trim() : "";
     const status = draft.status.trim();
     const priceText = draft.priceText.trim();
     const category = draft.category.trim();
@@ -23588,6 +23594,26 @@ export default function LocalPage({
                         </span>
                         <FiChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5" />
                       </Link>
+
+                      <Link
+                        href={getContentTypeRoute("toys")}
+                        onClick={() => closeModal()}
+                        className={`group flex min-h-20 items-center justify-between gap-2 border p-2.5 text-left transition hover:-translate-y-0.5 ${scopedContentType === "toys"
+                          ? "border-rose-200/55 bg-rose-300/[0.07] text-rose-50 shadow-[0_14px_38px_rgba(244,63,94,0.08)]"
+                          : "border-white/10 bg-slate-950/40 text-slate-300 hover:border-rose-200/35 hover:bg-rose-300/[0.045]"
+                          }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-rose-200/25 bg-rose-300/[0.08] text-rose-100 transition group-hover:scale-105">
+                            <FiArchive aria-hidden="true" className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-[10px] font-black">Đồ chơi</span>
+                            <span className="mt-0.5 block text-[8px] leading-3.5 text-slate-500">{getContentTypeRoute("toys")}</span>
+                          </span>
+                        </span>
+                        <FiChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5" />
+                      </Link>
                     </div>
                   </section>
                 ) : null}
@@ -24554,7 +24580,7 @@ export default function LocalPage({
                           </div>
 
                           <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                            {!isPropertyContentType(scopedContentType) ? (
+                            {scopedContentType === "technology" ? (
                               <label className="flex min-w-0 flex-col gap-1.5">
                                 <span className="text-xs font-bold text-slate-300">
                                   Pin
