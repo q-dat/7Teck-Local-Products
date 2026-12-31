@@ -13484,8 +13484,7 @@ export default function LocalPage({
     const rawName = draft.name.trim();
     const description = draft.description.trim();
     const contentType = scopedContentType;
-    const isProperty = isPropertyContentType(contentType);
-    const pin = contentType === "technology" ? draft.pin.trim() : "";
+    const pin = draft.pin.trim();
     const status = draft.status.trim();
     const priceText = draft.priceText.trim();
     const category = draft.category.trim();
