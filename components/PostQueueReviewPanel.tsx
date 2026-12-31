@@ -51,7 +51,7 @@ type PostQueueReviewPanelProps = {
 };
 
 const cardFrameClassName =
-  "relative flex h-full min-h-[520px] min-w-0 flex-col overflow-hidden rounded-lg border p-3 transition-colors duration-200";
+  "relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-2 p-2 transition-colors duration-200";
 
 const cardStatusClassNames: Record<PostQueuePreviewItem["status"], string> = {
   active:
@@ -127,7 +127,7 @@ function PostQueueProductCard({
         </span>
       </header>
 
-      <div className="mb-2 flex min-w-0 items-center gap-1.5">
+      <div className="mb-1 flex min-w-0 items-center gap-1.5">
         <span className="min-w-0 flex-1 truncate text-[9px] font-semibold text-[#e6cf8b]">
           {item.category}
         </span>
@@ -135,8 +135,10 @@ function PostQueueProductCard({
           {item.imageCount} ảnh chính
         </span>
       </div>
-
-      <div className="flex h-[116px] w-full shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/35">
+      <h3 className="mt-1 line-clamp-1 break-words text-xl text-center text-white">
+        {item.name}
+      </h3>
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/35">
         {item.imageUrl ? (
           <img
             src={item.imageUrl}
@@ -155,24 +157,15 @@ function PostQueueProductCard({
         )}
       </div>
 
-      <h3 className="mt-2 line-clamp-2 break-words text-[10px] font-black leading-4 text-white">
-        {item.name}
-      </h3>
-      <div className="mt-1 min-h-0 flex-1 overflow-hidden border-t border-white/[0.07] pt-1.5">
-        <p
-          className="overflow-hidden whitespace-pre-line break-words text-[9px] leading-[1.35rem] text-slate-200"
-          style={{
-            display: "-webkit-box",
-            WebkitLineClamp: 8,
-            WebkitBoxOrient: "vertical",
-          }}
-        >
+
+      <div className="mt-1 shrink-0 border-t border-white/[0.07] pt-1">
+        <p className="line-clamp-5 overflow-hidden whitespace-pre-line break-words text-xs text-slate-200">
           {item.postText || "Sản phẩm chưa có nội dung Post."}
         </p>
       </div>
 
-      <footer className="mt-2 flex min-h-8 shrink-0 items-center border-t border-white/10 pt-2">
-        <p className="line-clamp-2 text-[8px] font-semibold leading-3 text-slate-300">
+      <footer className="mt-1 flex shrink-0 items-center border-t border-white/10 pt-1">
+        <p className="line-clamp-1 text-[8px] font-semibold text-slate-300">
           {getStatusDescription(item)}
         </p>
       </footer>
@@ -250,23 +243,16 @@ export default function PostQueueReviewPanel({
   const spreadKey = `${leftItem?.id ?? "empty"}:${rightItem?.id ?? "empty"}`;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 xl:p-3">
-      <section className="shrink-0 rounded-lg border border-emerald-300/20 bg-emerald-300/[0.045] p-2">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col gap-2 overflow-hidden p-2">
+      <section className="max-h-[22dvh] shrink-0 overflow-y-auto rounded-lg border border-emerald-300/20 bg-emerald-300/[0.045] p-2">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="text-[10px] font-black text-emerald-100">
-                Chu kỳ · Sắp copy liên hệ
-              </h3>
-              <span className="rounded-md border border-white/10 bg-black/20 px-2 py-0.5 text-[8px] font-semibold text-slate-300">
-                {selectedContactCount > 0
-                  ? `${selectedContactCount} liên hệ đã chọn`
-                  : "Dùng liên hệ mặc định"}
-              </span>
-            </div>
-            <p className="mt-1 line-clamp-2 break-words text-[10px] leading-4 text-slate-300">
-              Sẽ dùng: <span className="font-bold text-emerald-100">{activeContactLabel}</span>
-            </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+           
+            <span className="rounded-md border border-white/10 bg-black/20 px-4 py-1 text-md font-semibold text-slate-300">
+              {selectedContactCount > 0
+                ? `${selectedContactCount} liên hệ đã chọn`
+                : "Dùng liên hệ mặc định"}
+            </span>
           </div>
           <button
             type="button"
@@ -279,18 +265,16 @@ export default function PostQueueReviewPanel({
         </div>
 
         <div className="mt-2 flex min-w-0 items-center gap-2 border-t border-emerald-200/10 pt-2">
-          <span className="shrink-0 text-[8px] font-bold text-emerald-100/80">CHU KỲ</span>
           {cycleContactLabels.length > 0 ? (
             <div className="flex min-w-0 flex-1 flex-wrap items-stretch gap-1.5">
               {cycleContactLabels.map((contactLabel, index) => (
                 <span
                   key={`${contactLabel}-${index}`}
                   title={contactLabel}
-                  className={`max-w-[280px] rounded-md border px-2 py-1 text-[9px] font-semibold leading-4 whitespace-normal break-words ${
-                    index === activeCycleIndex
-                      ? "border-emerald-200/45 bg-emerald-200/15 text-emerald-100"
-                      : "border-white/10 bg-black/20 text-slate-300"
-                  }`}
+                  className={`max-w-[280px] rounded-md border px-2 py-1 text-[9px] font-semibold leading-4 whitespace-normal break-words ${index === activeCycleIndex
+                    ? "border-emerald-200/45 bg-emerald-200/15 text-emerald-100"
+                    : "border-white/10 bg-black/20 text-slate-300"
+                    }`}
                 >
                   {contactLabel}
                 </span>
@@ -304,7 +288,7 @@ export default function PostQueueReviewPanel({
         </div>
 
         {isContactSettingsExpanded ? (
-          <div className="mt-2 max-h-32 overflow-y-auto border-t border-emerald-200/10 pt-2">
+          <div className="mt-2 max-h-[14dvh] overflow-y-auto border-t border-emerald-200/10 pt-2">
             <p className="mb-2 text-[9px] text-slate-400">
               Sau mỗi sản phẩm, tự chuyển sang liên hệ kế tiếp. Có thể đặt số lần lặp cho từng liên hệ.
             </p>
@@ -317,11 +301,10 @@ export default function PostQueueReviewPanel({
                   return (
                     <div
                       key={option.id}
-                      className={`flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 ${
-                        isSelected
-                          ? "border-emerald-200/45 bg-emerald-200/10"
-                          : "border-white/10 bg-black/20"
-                      }`}
+                      className={`flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 ${isSelected
+                        ? "border-emerald-200/45 bg-emerald-200/10"
+                        : "border-white/10 bg-black/20"
+                        }`}
                     >
                       <label className="flex min-w-0 cursor-pointer items-center gap-1.5">
                         <input
@@ -371,7 +354,7 @@ export default function PostQueueReviewPanel({
         ) : null}
       </section>
 
-      <div className="grid h-[min(68dvh,760px)] min-h-[520px] shrink-0 grid-cols-2 gap-3 overflow-hidden">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-2 gap-2 overflow-hidden">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={spreadKey}
@@ -396,7 +379,7 @@ export default function PostQueueReviewPanel({
               perspective: 1200,
               backfaceVisibility: "hidden",
             }}
-            className="col-span-2 grid min-h-0 min-w-0 grid-cols-2 gap-3"
+            className="col-span-2 grid h-full min-h-0 min-w-0 grid-cols-2 gap-2"
           >
             <PostQueueProductCard
               item={leftItem}
@@ -412,7 +395,7 @@ export default function PostQueueReviewPanel({
         </AnimatePresence>
       </div>
 
-      <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 pt-2">
         <button
           type="button"
           disabled={!canNavigatePrevious || isProcessing}
