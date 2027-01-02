@@ -4324,15 +4324,22 @@ const buildProductsCsvContent = (
     products: LocalProduct[];
   }[],
 ): string => {
-  const rows = [["Danh mục", "STT", "Tên sản phẩm", "Giá"]];
+  const normalizeCell = (value: string): string =>
+    value.trim().toLocaleLowerCase("vi-VN");
+  const rows = [[
+    "danh mục",
+    "tên đầy đủ sản phẩm",
+    "giá",
+    "ngày tạo đầu tiên",
+  ]];
 
   groups.forEach((group) => {
-    group.products.forEach((product, index) => {
+    group.products.forEach((product) => {
       rows.push([
-        group.category,
-        String(index + 1),
-        removeDoneProductPrefix(product.fullName),
-        product.priceText,
+        normalizeCell(group.category),
+        normalizeCell(removeDoneProductPrefix(product.fullName)),
+        normalizeCell(product.priceText),
+        normalizeCell(product.createdAt),
       ]);
     });
   });
@@ -10018,12 +10025,18 @@ export default function LocalPage({
       : activeCategoryTab;
   const isMobileSearchContext = query.trim().length > 0;
 
+  const productListVisibleProducts = useMemo(() => {
+    if (showDoneProducts) return productListFilteredProducts;
+
+    return productListFilteredProducts.filter((product) => !product.isDone);
+  }, [productListFilteredProducts, showDoneProducts]);
+
   const groupedProductsByCategory = useMemo(() => {
     return orderGroupsByCategories(
-      createGroupedProducts(productListFilteredProducts, pendingDoneProductIds),
+      createGroupedProducts(productListVisibleProducts, pendingDoneProductIds),
       categories,
     );
-  }, [categories, pendingDoneProductIds, productListFilteredProducts]);
+  }, [categories, pendingDoneProductIds, productListVisibleProducts]);
 
   const productListVirtualRows = useMemo<ProductListVirtualRow[]>(() => {
     if (activeModal !== "productList") return [];
@@ -14137,18 +14150,19 @@ export default function LocalPage({
   };
 
   const handleExportProductsCsv = (): void => {
-    if (copyableProductCount === 0) {
-      Toastify("Không có sản phẩm đang hoạt động để xuất Excel", 300);
+    const exportCount = productListVisibleProducts.length;
+    if (exportCount === 0) {
+      Toastify("Không có sản phẩm đang hiển thị để xuất Excel", 300);
       return;
     }
 
-    const csvContent = buildProductsCsvContent(copyableProductGroups);
+    const csvContent = buildProductsCsvContent(groupedProductsByCategory);
     const blob = new Blob([csvContent], {
       type: "text/csv;charset=utf-8",
     });
 
     downloadBlob(blob, `danh-sach-san-pham-${Date.now()}.csv`);
-    Toastify(`Đã xuất ${copyableProductCount} sản phẩm sang Excel`, 200);
+    Toastify(`Đã xuất ${exportCount} sản phẩm sang Excel`, 200);
   };
 
   const prepareBackupFile = async (
