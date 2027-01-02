@@ -2,6 +2,7 @@ import { apiError, jsonNoStore } from "@/lib/http";
 import {
   clearServerImageStorageDirectory,
   ServerImageStorageError,
+  getConfiguredServerImageStorageDirectory,
   setServerImageStorageDirectory,
 } from "@/lib/server-images";
 
@@ -9,7 +10,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const isLocalOrigin = (request: Request): boolean => {
-  const origin = request.headers.get("origin");
+  const origin =
+    request.headers.get("origin") ?? request.headers.get("referer");
   if (!origin) return false;
 
   try {
@@ -24,9 +26,23 @@ const isLocalOrigin = (request: Request): boolean => {
 
 const rejectNonLocalRequest = (): Response =>
   Response.json(
-    { ok: false, message: "Chỉ được thay đổi cấu hình kho ảnh từ LocalPage trên máy chủ." },
+    { ok: false, message: "Chỉ được truy cập cấu hình kho ảnh từ LocalPage trên máy chủ." },
     { status: 403, headers: { "Cache-Control": "no-store" } },
   );
+
+export async function GET(request: Request): Promise<Response> {
+  if (!isLocalOrigin(request)) return rejectNonLocalRequest();
+
+  try {
+    const directory = await getConfiguredServerImageStorageDirectory();
+    return jsonNoStore({ ok: true, directory });
+  } catch (error) {
+    return apiError(
+      error,
+      error instanceof ServerImageStorageError ? 400 : 500,
+    );
+  }
+}
 
 export async function POST(request: Request): Promise<Response> {
   if (!isLocalOrigin(request)) return rejectNonLocalRequest();
