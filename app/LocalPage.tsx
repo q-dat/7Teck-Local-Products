@@ -2581,6 +2581,9 @@ type DesktopStorageWindow = Window & {
     storage?: DesktopBootstrapStorageBridge;
     images?: DesktopImageDownloadBridge;
     drive?: DesktopImageStorageBridge;
+    serverImages?: {
+      selectDirectory: () => Promise<string | null>;
+    };
   };
 };
 
@@ -8088,6 +8091,44 @@ export default function LocalPage({
   const [pageLoadingText, setPageLoadingText] = useState<string>("");
   const [modalStack, setModalStack] = useState<ModalName[]>([]);
   const activeModal = modalStack[modalStack.length - 1] ?? "";
+  const [serverImageDirectory, setServerImageDirectory] = useState("");
+  const [serverImageDirectoryLoading, setServerImageDirectoryLoading] = useState(false);
+  const [serverImageDirectorySaving, setServerImageDirectorySaving] = useState(false);
+  const [serverImageDirectoryStatus, setServerImageDirectoryStatus] = useState("");
+  const [serverImageDirectoryConfigured, setServerImageDirectoryConfigured] = useState(false);
+
+  useEffect(() => {
+    if (
+      activeModal !== "importExport" ||
+      !isWriteAccessUnlocked ||
+      isApiGuardClientLocked()
+    ) return;
+
+    let cancelled = false;
+    setServerImageDirectoryLoading(true);
+    void apiRequest<{ directory: string | null }>("/images/config")
+      .then((result) => {
+        if (cancelled) return;
+        setServerImageDirectory(result.directory ?? "");
+        setServerImageDirectoryConfigured(Boolean(result.directory));
+        setServerImageDirectoryStatus(
+          result.directory ? "Đã tải cấu hình kho ảnh server." : "Chưa cấu hình thư mục ảnh server.",
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setServerImageDirectoryStatus(
+          error instanceof Error ? error.message : "Không thể đọc cấu hình kho ảnh server.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setServerImageDirectoryLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal, isWriteAccessUnlocked]);
   const [selectedSlotId, setSelectedSlotId] = useState<string>("");
   const [selectedAlbumImageId, setSelectedAlbumImageId] = useState<string>("");
   const [albumLightboxIndex, setAlbumLightboxIndex] = useState<number | null>(null);
@@ -12475,6 +12516,59 @@ export default function LocalPage({
 
       return [...current, modalName];
     });
+  };
+
+  const handleChooseServerImageDirectory = async (): Promise<void> => {
+    if (!isWriteAccessUnlocked || isApiGuardClientLocked()) {
+      Toastify("Hãy mở khóa Data trước khi thay đổi kho ảnh server.", 400);
+      return;
+    }
+
+    const bridge = (window as DesktopStorageWindow).localPageDesktop?.serverImages;
+    if (!bridge) {
+      Toastify("Trình duyệt không hỗ trợ chọn thư mục trực tiếp. Hãy nhập đường dẫn máy chủ.", 350);
+      return;
+    }
+
+    try {
+      const selectedDirectory = await bridge.selectDirectory();
+      if (selectedDirectory) {
+        setServerImageDirectory(selectedDirectory);
+        setServerImageDirectoryStatus("Đã chọn thư mục. Nhấn Lưu đường dẫn để áp dụng.");
+      }
+    } catch (error: unknown) {
+      Toastify(error instanceof Error ? error.message : "Không thể chọn thư mục ảnh server.", 400);
+    }
+  };
+
+  const handleSaveServerImageDirectory = async (): Promise<void> => {
+    const directory = serverImageDirectory.trim();
+    if (!directory) {
+      setServerImageDirectoryStatus("Vui lòng nhập hoặc chọn đường dẫn thư mục.");
+      return;
+    }
+    if (!isWriteAccessUnlocked || isApiGuardClientLocked()) {
+      Toastify("Data đang khóa. Không thể thay đổi đường dẫn ảnh server.", 400);
+      return;
+    }
+
+    setServerImageDirectorySaving(true);
+    setServerImageDirectoryStatus("");
+    try {
+      await apiRequest<{ ok: boolean }>("/images/config", {
+        method: "POST",
+        body: JSON.stringify({ directory }),
+      });
+      setServerImageDirectoryConfigured(true);
+      setServerImageDirectoryStatus("Đã lưu đường dẫn kho ảnh server.");
+      Toastify("Đã lưu đường dẫn ảnh server.", 200);
+    } catch (error: unknown) {
+      setServerImageDirectoryStatus(
+        error instanceof Error ? error.message : "Không thể lưu đường dẫn ảnh server.",
+      );
+    } finally {
+      setServerImageDirectorySaving(false);
+    }
   };
 
   const openProductQuestion = (product: LocalProduct): void => {
@@ -26807,6 +26901,57 @@ export default function LocalPage({
 
                 {activeModal === "importExport" ? (
                   <section className="flex w-full flex-col gap-3">
+                    {isWriteAccessUnlocked && !isApiGuardClientLocked() ? (
+                      <article className="rounded-md border border-violet-300/25 bg-violet-300/[0.06] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-black text-white">Kho ảnh Server Images</h3>
+                            <p className="mt-1 text-[10px] leading-4 text-violet-100/75">
+                              Chọn thư mục lưu ảnh trên máy chủ đang chạy Next.js. Cấu hình được lưu phía server, không nằm trong MongoDB hay localStorage.
+                            </p>
+                          </div>
+                          <span className={`shrink-0 rounded-md border px-2 py-1 text-[9px] font-black ${serverImageDirectoryConfigured ? "border-emerald-300/35 bg-emerald-300/10 text-emerald-100" : "border-amber-300/35 bg-amber-300/10 text-amber-100"}`}>
+                            {serverImageDirectoryConfigured ? "Đã cấu hình" : "Chưa cấu hình"}
+                          </span>
+                        </div>
+                        <label className="mt-3 grid gap-1.5">
+                          <span className="text-[10px] font-bold text-violet-100">Đường dẫn thư mục ảnh</span>
+                          <input
+                            type="text"
+                            value={serverImageDirectory}
+                            onChange={(event) => setServerImageDirectory(event.target.value)}
+                            placeholder="Ví dụ: D:\\7Teck-Server-Images"
+                            disabled={serverImageDirectorySaving || serverImageDirectoryLoading}
+                            className="min-h-10 w-full min-w-0 rounded-md border border-violet-200/20 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none placeholder:text-slate-500 focus:border-violet-200/60 disabled:opacity-50"
+                          />
+                        </label>
+                        <div className="mt-2 grid grid-cols-1 gap-2 xl:grid-cols-[1fr_auto]">
+                          <button
+                            type="button"
+                            onClick={() => void handleChooseServerImageDirectory()}
+                            disabled={serverImageDirectoryLoading || serverImageDirectorySaving}
+                            className="min-h-9 rounded-md border border-violet-200/30 bg-violet-200/10 px-3 py-2 text-[10px] font-black text-violet-100 transition hover:bg-violet-200/20 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Chọn thư mục trên máy chủ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveServerImageDirectory()}
+                            disabled={serverImageDirectoryLoading || serverImageDirectorySaving || !serverImageDirectory.trim()}
+                            className="min-h-9 rounded-md bg-violet-200 px-4 py-2 text-[10px] font-black text-slate-950 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {serverImageDirectorySaving ? "Đang lưu..." : "Lưu đường dẫn"}
+                          </button>
+                        </div>
+                        <p aria-live="polite" className="mt-2 break-words text-[10px] text-violet-100/80">
+                          {serverImageDirectoryLoading ? "Đang đọc cấu hình từ máy chủ..." : serverImageDirectoryStatus}
+                        </p>
+                      </article>
+                    ) : (
+                      <p className="rounded-md border border-rose-300/20 bg-rose-300/[0.05] p-2 text-[10px] font-bold text-rose-100">
+                        Mở khóa quyền Data và API Guard để xem hoặc thay đổi cấu hình Server Images.
+                      </p>
+                    )}
 
                     <article className="relative overflow-hidden rounded-md border border-amber-200/45 bg-[linear-gradient(135deg,rgba(251,191,36,0.2),rgba(245,158,11,0.08)_55%,rgba(15,23,42,0.9))] p-3 shadow-[0_18px_50px_rgba(245,158,11,0.1)] lg:p-4">
                       <div className="absolute inset-y-0 left-0 w-1 bg-amber-300" />
