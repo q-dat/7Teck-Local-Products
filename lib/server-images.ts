@@ -218,6 +218,10 @@ export const ensureServerImageStorageDirectory = async (
   return directory;
 };
 
+/** Reads the configured directory for the trusted local settings UI. */
+export const getConfiguredServerImageStorageDirectory = async (): Promise<string | null> =>
+  readStoredStorageDirectory();
+
 /** Returns the configured shared image directory without accepting client paths. */
 export const getServerImageStorageDirectory = async (): Promise<string> => {
   const directory = await readStoredStorageDirectory();
