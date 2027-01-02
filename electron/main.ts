@@ -36,6 +36,7 @@ const IMAGE_WRITE_FILE_CHANNEL = "local-page:images:write-file";
 const IMAGE_CLOSE_SESSION_CHANNEL = "local-page:images:close-session";
 const DRIVE_INFO_CHANNEL = "local-page:drive:info";
 const DRIVE_SELECT_CHANNEL = "local-page:drive:select";
+const SERVER_IMAGE_DIRECTORY_SELECT_CHANNEL = "local-page:server-images:select-directory";
 const DRIVE_CLEAR_CHANNEL = "local-page:drive:clear";
 const DRIVE_LIST_IMAGES_CHANNEL = "local-page:drive:list-images";
 const DRIVE_MOVE_TO_TRASH_CHANNEL = "local-page:drive:move-to-trash";
@@ -175,6 +176,25 @@ const persistDriveConfig = async (rootPath: string): Promise<void> => {
   await mkdir(path.dirname(temporaryPath), { recursive: true });
   await writeFile(temporaryPath, JSON.stringify(payload), "utf8");
   await rename(temporaryPath, getDriveConfigPath());
+};
+
+const selectServerImageDirectory = async (event: IpcMainInvokeEvent): Promise<string | null> => {
+  const ownerWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!ownerWindow) throw new Error("Không tìm thấy cửa sổ LocalPage");
+
+  const selection = await dialog.showOpenDialog(ownerWindow, {
+    title: "Chọn thư mục lưu Server Images",
+    buttonLabel: "Chọn thư mục này",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (selection.canceled || !selection.filePaths[0]) return null;
+
+  const directory = path.resolve(selection.filePaths[0]);
+  const directoryStat = await stat(directory);
+  if (!directoryStat.isDirectory()) {
+    throw new Error("Đường dẫn đã chọn không phải thư mục hợp lệ.");
+  }
+  return directory;
 };
 
 const selectDriveRoot = async (event: IpcMainInvokeEvent): Promise<string | null> => {
@@ -355,6 +375,11 @@ const registerStorageHandlers = (): void => {
 // ============================================================
 
 const registerImageDownloadHandlers = (): void => {
+  ipcMain.handle(SERVER_IMAGE_DIRECTORY_SELECT_CHANNEL, async (event) => {
+    assertTrustedRenderer(event);
+    return selectServerImageDirectory(event);
+  });
+
   ipcMain.handle(DRIVE_INFO_CHANNEL, async (event) => {
     assertTrustedRenderer(event);
     const config = await readStoredDriveConfig();
