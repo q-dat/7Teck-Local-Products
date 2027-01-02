@@ -8101,6 +8101,7 @@ export default function LocalPage({
     if (
       activeModal !== "importExport" ||
       !isWriteAccessUnlocked ||
+      !apiGuardSnapshotReady ||
       isApiGuardClientLocked()
     ) return;
 
@@ -8128,7 +8129,7 @@ export default function LocalPage({
     return () => {
       cancelled = true;
     };
-  }, [activeModal, isWriteAccessUnlocked]);
+  }, [activeModal, apiGuardSnapshotReady, isWriteAccessUnlocked]);
   const [selectedSlotId, setSelectedSlotId] = useState<string>("");
   const [selectedAlbumImageId, setSelectedAlbumImageId] = useState<string>("");
   const [albumLightboxIndex, setAlbumLightboxIndex] = useState<number | null>(null);
