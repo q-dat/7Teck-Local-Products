@@ -9,6 +9,7 @@ const IMAGE_WRITE_PATH_CHANNEL = "local-page:images:write-path";
 const IMAGE_CLOSE_SESSION_CHANNEL = "local-page:images:close-session";
 const DRIVE_INFO_CHANNEL = "local-page:drive:info";
 const DRIVE_SELECT_CHANNEL = "local-page:drive:select";
+const SERVER_IMAGE_DIRECTORY_SELECT_CHANNEL = "local-page:server-images:select-directory";
 const DRIVE_CLEAR_CHANNEL = "local-page:drive:clear";
 const DRIVE_LIST_IMAGES_CHANNEL = "local-page:drive:list-images";
 const DRIVE_MOVE_TO_TRASH_CHANNEL = "local-page:drive:move-to-trash";
@@ -67,6 +68,10 @@ export interface DesktopImageDownloadBridge {
   closeSession: (sessionId: string) => Promise<void>;
 }
 
+export interface DesktopServerImageStorageBridge {
+  selectDirectory: () => Promise<string | null>;
+}
+
 export interface DesktopImageStorageBridge {
   getDriveInfo: () => Promise<DesktopDriveInfo>;
   selectDrive: () => Promise<DesktopDriveSelectionResult>;
@@ -116,6 +121,10 @@ const localPageDesktopApi = {
     closeSession: (sessionId: string): Promise<void> =>
       ipcRenderer.invoke(IMAGE_CLOSE_SESSION_CHANNEL, sessionId),
   } satisfies DesktopImageDownloadBridge,
+  serverImages: {
+    selectDirectory: (): Promise<string | null> =>
+      ipcRenderer.invoke(SERVER_IMAGE_DIRECTORY_SELECT_CHANNEL),
+  } satisfies DesktopServerImageStorageBridge,
   drive: {
     getDriveInfo: (): Promise<DesktopDriveInfo> =>
       ipcRenderer.invoke(DRIVE_INFO_CHANNEL),
