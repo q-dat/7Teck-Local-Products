@@ -10,7 +10,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const isLocalOrigin = (request: Request): boolean => {
-  const origin = request.headers.get("origin");
+  const origin =
+    request.headers.get("origin") ?? request.headers.get("referer");
   if (!origin) return false;
 
   try {
@@ -25,7 +26,7 @@ const isLocalOrigin = (request: Request): boolean => {
 
 const rejectNonLocalRequest = (): Response =>
   Response.json(
-    { ok: false, message: "Chỉ được thay đổi cấu hình kho ảnh từ LocalPage trên máy chủ." },
+    { ok: false, message: "Chỉ được truy cập cấu hình kho ảnh từ LocalPage trên máy chủ." },
     { status: 403, headers: { "Cache-Control": "no-store" } },
   );
 
